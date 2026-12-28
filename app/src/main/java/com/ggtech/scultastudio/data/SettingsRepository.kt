@@ -32,12 +32,13 @@ class SettingsRepository(context: Context) {
             activeProfileId = cleanActiveId,
             temperature = updated.temperature.coerceIn(0f, 1.5f),
             maxTokens = updated.maxTokens.coerceIn(256, 4096),
-            maxAutoAttempts = updated.maxAutoAttempts.coerceIn(1, 3),
+            maxAutoAttempts = updated.maxAutoAttempts.coerceIn(1, 6),
             historyWindowSize = updated.historyWindowSize.coerceIn(4, 24),
             workspacePath = updated.workspacePath.trim().ifEmpty { DEFAULT_WORKSPACE },
             cliCommandTemplate = updated.cliCommandTemplate.trim().ifEmpty { DEFAULT_CLI },
             commandTimeoutSec = updated.commandTimeoutSec.coerceIn(15, 240),
-            extraSyntaxNotes = updated.extraSyntaxNotes.trim().take(2000)
+            cachedScultaDocs = updated.cachedScultaDocs.trim().take(6500),
+            extraSyntaxNotes = updated.extraSyntaxNotes.trim().take(3000)
         )
 
         val profilesJson = ApiBackupCodec.exportToJson(
@@ -62,6 +63,7 @@ class SettingsRepository(context: Context) {
             .putString(K_WORKSPACE, sanitized.workspacePath)
             .putString(K_CLI_TEMPLATE, sanitized.cliCommandTemplate)
             .putInt(K_TIMEOUT_SEC, sanitized.commandTimeoutSec)
+            .putString(K_CACHED_SCULTA_DOCS, sanitized.cachedScultaDocs)
             .putString(K_SYNTAX_NOTES, sanitized.extraSyntaxNotes)
             .apply()
 
@@ -73,6 +75,10 @@ class SettingsRepository(context: Context) {
         if (cur.profiles.any { it.id == profileId }) {
             save(cur.copy(activeProfileId = profileId))
         }
+    }
+
+    fun saveCachedScultaDocs(docs: String) {
+        save(_settings.value.copy(cachedScultaDocs = docs.trim().take(6500)))
     }
 
     private fun loadFromPrefs(): AppSettings {
@@ -120,17 +126,22 @@ class SettingsRepository(context: Context) {
         val activePref = prefs.getString(K_ACTIVE_PROFILE_ID, null) ?: jsonActiveId
         val activeId = profiles.firstOrNull { it.id == activePref }?.id ?: profiles.first().id
 
+        // Upgrade old broken v1.0/v1.1 default CLI automatically if user hasn't customized it
+        val storedCli = prefs.getString(K_CLI_TEMPLATE, DEFAULT_CLI) ?: DEFAULT_CLI
+        val migratedCli = if (storedCli.trim() == LEGACY_CLI) DEFAULT_CLI else storedCli
+
         return AppSettings(
             profiles = profiles,
             activeProfileId = activeId,
             autoFallbackOn429 = prefs.getBoolean(K_AUTO_FALLBACK_429, true),
             temperature = prefs.getFloat(K_TEMPERATURE, 0.2f),
-            maxTokens = prefs.getInt(K_MAX_TOKENS, 1500),
-            maxAutoAttempts = prefs.getInt(K_MAX_ATTEMPTS, 3).coerceIn(1, 3),
+            maxTokens = prefs.getInt(K_MAX_TOKENS, 1800),
+            maxAutoAttempts = prefs.getInt(K_MAX_ATTEMPTS, 5).coerceIn(1, 6),
             historyWindowSize = prefs.getInt(K_HISTORY_WINDOW, 12).coerceIn(4, 24),
             workspacePath = prefs.getString(K_WORKSPACE, DEFAULT_WORKSPACE) ?: DEFAULT_WORKSPACE,
-            cliCommandTemplate = prefs.getString(K_CLI_TEMPLATE, DEFAULT_CLI) ?: DEFAULT_CLI,
+            cliCommandTemplate = migratedCli,
             commandTimeoutSec = prefs.getInt(K_TIMEOUT_SEC, 90).coerceIn(15, 240),
+            cachedScultaDocs = prefs.getString(K_CACHED_SCULTA_DOCS, "") ?: "",
             extraSyntaxNotes = prefs.getString(K_SYNTAX_NOTES, "") ?: ""
         )
     }
@@ -149,7 +160,8 @@ class SettingsRepository(context: Context) {
     companion object {
         private const val PREFS_NAME = "gg_3d_studio_prefs"
         private const val DEFAULT_WORKSPACE = "/storage/emulated/0/GG3DStudio/sculta_workspace"
-        private const val DEFAULT_CLI = "sculta {script} -o {output}"
+        private const val LEGACY_CLI = "sculta {script} -o {output}"
+        private const val DEFAULT_CLI = "sculta eval --strict --scene --out {output} {script}"
 
         private const val K_PROFILES_JSON = "profiles_json_v2"
         private const val K_ACTIVE_PROFILE_ID = "active_profile_id"
@@ -166,6 +178,7 @@ class SettingsRepository(context: Context) {
         private const val K_WORKSPACE = "workspace_path"
         private const val K_CLI_TEMPLATE = "cli_template"
         private const val K_TIMEOUT_SEC = "timeout_sec"
+        private const val K_CACHED_SCULTA_DOCS = "cached_sculta_docs"
         private const val K_SYNTAX_NOTES = "syntax_notes"
     }
 }

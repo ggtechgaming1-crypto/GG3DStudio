@@ -24,7 +24,10 @@ class StudioRepository(
     suspend fun requestAiTurn(messagesJson: JSONArray): AiResponse {
         val cfg = settingsRepository.current
         val primary = cfg.activeProfile
-        val systemPrompt = ScultaTool.buildSystemPrompt(cfg.extraSyntaxNotes)
+        val systemPrompt = ScultaTool.buildSystemPrompt(
+            cachedScultaDocs = cfg.cachedScultaDocs,
+            extraSyntaxNotes = cfg.extraSyntaxNotes
+        )
         val toolsOnly = ScultaTool.toolsArrayOnly()
 
         val firstResp = apiClient.sendIsolatedTurn(
@@ -57,6 +60,14 @@ class StudioRepository(
         }
 
         return firstResp
+    }
+
+    suspend fun syncScultaDocs(): Result<String> {
+        val res = termuxBridge.extractScultaDocs()
+        res.onSuccess { docs ->
+            settingsRepository.saveCachedScultaDocs(docs)
+        }
+        return res
     }
 
     suspend fun executeScultaTool(rawArgsJson: String): ScultaToolResult =

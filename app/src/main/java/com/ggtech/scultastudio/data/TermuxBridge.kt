@@ -77,7 +77,26 @@ class TermuxBridge(private val context: Context) {
             pendingFlags
         )
 
-        val wrapped = "export PATH=/data/data/com.termux/files/usr/bin:\$PATH; $shellCommand"
+        // Permanent fix for Termux background /usr/bin/env shebang (exit code 126):
+        // Define a `sculta` shell helper that automatically invokes `node` when the target is a Node script.
+        val prelude = """
+            export PATH=/data/data/com.termux/files/usr/bin:${'$'}PATH
+            sculta() {
+              local bin="${'$'}(type -P sculta 2>/dev/null || type -P sculta-3d 2>/dev/null || true)"
+              if [ -z "${'$'}bin" ]; then
+                echo "sculta: command not found" >&2
+                return 127
+              fi
+              local real="${'$'}(readlink -f "${'$'}bin" 2>/dev/null || echo "${'$'}bin")"
+              if head -n 1 "${'$'}real" 2>/dev/null | grep -qi "node"; then
+                node "${'$'}real" "${'$'}@"
+              else
+                "${'$'}real" "${'$'}@"
+              fi
+            }
+        """.trimIndent()
+
+        val wrapped = "$prelude\n$shellCommand"
 
         val serviceIntent = Intent().apply {
             action = ACTION_RUN_COMMAND
@@ -124,16 +143,104 @@ class TermuxBridge(private val context: Context) {
             whoami
             echo "Node: $(command -v node || echo MISSING) $(node -v 2>/dev/null || true)"
             echo "NPM: $(command -v npm || echo MISSING)"
-            echo "Sculta: $(command -v sculta || command -v sculta-3d || echo MISSING)"
-            if command -v sculta >/dev/null 2>&1; then
-              echo "--- sculta --help ---"
-              sculta --help 2>&1 | head -n 25
-            elif command -v sculta-3d >/dev/null 2>&1; then
-              echo "--- sculta-3d --help ---"
-              sculta-3d --help 2>&1 | head -n 25
-            fi
+            echo "Sculta bin: $(type -P sculta || type -P sculta-3d || echo MISSING)"
+            echo "--- sculta --help ---"
+            sculta --help 2>&1 | head -n 30
         """.trimIndent()
         return runCommand(diagCmd, timeoutSec = 30)
+    }
+
+    /**
+     * Extracts exact syntax docs, CLI help, and function signatures directly from
+     * the installed `sculta-3d` package in Termux so the AI never has to guess DSL syntax.
+     */
+    suspend fun extractScultaDocs(): Result<String> {
+        val cmd = """
+            BIN="${'$'}(type -P sculta 2>/dev/null || type -P sculta-3d 2>/dev/null || true)"
+            if [ -z "${'$'}BIN" ]; then
+              echo "SCULTA_NOT_FOUND"
+              exit 127
+            fi
+            REAL="${'$'}(readlink -f "${'$'}BIN" 2>/dev/null || echo "${'$'}BIN")"
+            echo "=== SCULTA CLI HELP ==="
+            sculta --help 2>&1 | head -n 40
+            echo ""
+            echo "=== SCULTA EVAL HELP ==="
+            sculta eval --help 2>&1 | head -n 35
+            echo ""
+            # Check if sculta itself has a built-in docs / spec / syntax / ref command
+            for sub in docs syntax ref spec grammar guide; do
+              if sculta --help 2>&1 | grep -qw "${'$'}sub"; then
+                echo "=== SCULTA ${'$'}sub ==="
+                sculta "${'$'}sub" 2>&1 | head -n 120
+              fi
+            done
+            node -e '
+              const fs = require("fs");
+              const path = require("path");
+              let dir = path.dirname(process.argv[1]);
+              for (let i = 0; i < 6; i++) {
+                if (fs.existsSync(path.join(dir, "package.json"))) break;
+                const parent = path.dirname(dir);
+                if (parent === dir) break;
+                dir = parent;
+              }
+              const chunks = [];
+              function walk(d, depth) {
+                if (depth > 3) return [];
+                let out = [];
+                try {
+                  for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+                    if (e.name === "node_modules" || e.name.startsWith(".")) continue;
+                    const p = path.join(d, e.name);
+                    if (e.isDirectory()) out = out.concat(walk(p, depth + 1));
+                    else out.push(p);
+                  }
+                } catch {}
+                return out;
+              }
+              const allFiles = walk(dir, 0);
+              const docPriority = ["SKILL.md", "SYNTAX.md", "DSL.md", "REFERENCE.md", "PROMPT.md", "LANGUAGE.md", "GUIDE.md", "README.md"];
+              const mdFiles = allFiles.filter(f => /\.(md|txt)$/i.test(f));
+              mdFiles.sort((a, b) => {
+                const ia = docPriority.findIndex(k => path.basename(a).toUpperCase() === k.toUpperCase());
+                const ib = docPriority.findIndex(k => path.basename(b).toUpperCase() === k.toUpperCase());
+                return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+              });
+              for (const f of mdFiles.slice(0, 4)) {
+                try {
+                  const txt = fs.readFileSync(f, "utf8").trim();
+                  if (txt.length > 40) {
+                    chunks.push("=== DOC: " + path.relative(dir, f) + " ===\n" + txt.slice(0, 3200));
+                  }
+                } catch {}
+              }
+              // Extract example .sc / .sculta snippets if shipped inside package
+              const exFiles = allFiles.filter(f => /\.(sc|sculta|sc3d)$/i.test(f)).slice(0, 3);
+              for (const f of exFiles) {
+                try {
+                  const txt = fs.readFileSync(f, "utf8").trim();
+                  if (txt.length > 10) {
+                    chunks.push("=== EXAMPLE: " + path.basename(f) + " ===\n" + txt.slice(0, 600));
+                  }
+                } catch {}
+              }
+              console.log(chunks.join("\n\n").slice(0, 5200));
+            ' "${'$'}REAL" 2>/dev/null || true
+        """.trimIndent()
+
+        val res = runCommand(cmd, timeoutSec = 35)
+        if (!res.launchError.isNullOrBlank()) {
+            return Result.failure(IllegalStateException(res.launchError))
+        }
+        val combined = res.combinedOutput.trim()
+        if (combined.contains("SCULTA_NOT_FOUND") || res.exitCode == 127) {
+            return Result.failure(IllegalStateException("Termux में sculta-3d इंस्टॉल नहीं मिला।"))
+        }
+        if (combined.length < 30) {
+            return Result.failure(IllegalStateException("Sculta docs खाली मिले (exit ${res.exitCode})।"))
+        }
+        return Result.success(combined.take(6200))
     }
 
     companion object {

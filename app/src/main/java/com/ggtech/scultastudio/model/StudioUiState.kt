@@ -14,7 +14,7 @@ data class StudioUiState(
     val previewVersion: Long = 0L,
     val isRunning: Boolean = false,
     val attemptCounter: Int = 0,
-    val maxAttempts: Int = 3,
+    val maxAttempts: Int = 5,
     val sessionTokens: TokenUsage = TokenUsage(),
     val lastTurnTokens: TokenUsage = TokenUsage(),
     val savedModels: List<GlbModelItem> = emptyList(),
@@ -24,5 +24,6 @@ data class StudioUiState(
     val activeModelIdLabel: String = "",
     val activeApiMode: ApiMode = ApiMode.OPENAI_COMPAT,
     val autoFallbackOn429: Boolean = true,
-    val isApiConfigured: Boolean = false
+    val isApiConfigured: Boolean = false,
+    val hasSyncedScultaDocs: Boolean = false
 )

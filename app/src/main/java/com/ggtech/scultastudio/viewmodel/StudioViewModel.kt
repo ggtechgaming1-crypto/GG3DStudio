@@ -32,6 +32,7 @@ class StudioViewModel(
 
     private val apiHistory = mutableListOf<JSONObject>()
     private var activeJob: Job? = null
+    private var attemptedAutoDocsSync = false
 
     init {
         viewModelScope.launch {
@@ -46,12 +47,32 @@ class StudioViewModel(
                         activeModelIdLabel = active.modelId,
                         activeApiMode = active.apiMode,
                         autoFallbackOn429 = cfg.autoFallbackOn429,
-                        isApiConfigured = active.isConfigured
+                        isApiConfigured = active.isConfigured,
+                        hasSyncedScultaDocs = cfg.cachedScultaDocs.isNotBlank()
                     )
                 }
             }
         }
         refreshSavedModels()
+        autoSyncScultaDocsIfNeeded()
+    }
+
+    private fun autoSyncScultaDocsIfNeeded() {
+        if (attemptedAutoDocsSync) return
+        val cfg = repository.settingsRepository.current
+        if (cfg.cachedScultaDocs.isNotBlank()) return
+        if (!repository.termuxBridge.isTermuxInstalled() || !repository.termuxBridge.hasRunCommandPermission()) return
+
+        attemptedAutoDocsSync = true
+        viewModelScope.launch {
+            val res = repository.syncScultaDocs()
+            res.onSuccess { docs ->
+                appendUiMessage(
+                    MessageRole.TOOL_STATUS,
+                    "Sculta Syntax Reference Termux से ऑटो-सिंक हो गया (${docs.length} chars)।"
+                )
+            }
+        }
     }
 
     fun switchActiveProfile(profileId: String) {
@@ -167,6 +188,21 @@ class StudioViewModel(
         _uiState.update { it.copy(isRunning = true, attemptCounter = 0, maxAttempts = maxAttempts) }
 
         try {
+            // If docs haven't been synced yet, sync once right before the first AI call so AI knows exact Sculta syntax
+            if (cfg.cachedScultaDocs.isBlank() &&
+                repository.termuxBridge.isTermuxInstalled() &&
+                repository.termuxBridge.hasRunCommandPermission()
+            ) {
+                appendUiMessage(MessageRole.TOOL_STATUS, "Termux से Sculta Syntax Reference लोड हो रहा है...")
+                val syncRes = repository.syncScultaDocs()
+                syncRes.onSuccess { docs ->
+                    appendUiMessage(
+                        MessageRole.TOOL_STATUS,
+                        "Sculta Docs सिंक हो गया (${docs.length} chars)।"
+                    )
+                }
+            }
+
             for (round in 0..(maxAttempts + 1)) {
                 val aiResponse = repository.requestAiTurn(buildMessagesPayload())
 
@@ -260,7 +296,7 @@ class StudioViewModel(
                         val errMsg = result.errorMessage ?: "अज्ञात Sculta एरर"
                         appendUiMessage(
                             role = MessageRole.ERROR,
-                            text = "कोशिश $toolAttempts फेल: ${errMsg.take(260)}",
+                            text = "कोशिश $toolAttempts फेल: ${errMsg.take(600)}",
                             attachedScript = result.scriptText.ifBlank { null },
                             attachedFilename = result.filename.ifBlank { null }
                         )
@@ -278,7 +314,7 @@ class StudioViewModel(
                         if (toolAttempts >= maxAttempts) {
                             appendUiMessage(
                                 MessageRole.ERROR,
-                                "$maxAttempts कोशिशों के बाद भी मॉडल नहीं बना। कृपया प्रॉम्प्ट स्पष्ट लिखें या Settings में CLI टेम्पलेट/Syntax Notes जाँचें।"
+                                "$maxAttempts कोशिशों के बाद भी मॉडल नहीं बना। Settings में 'Sync Sculta Docs' दबाएँ या प्रॉम्प्ट सरल लिखें।"
                             )
                             stopLoop = true
                             break

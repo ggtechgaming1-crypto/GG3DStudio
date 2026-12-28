@@ -222,9 +222,9 @@ fun SettingsScreen(
                 Text("Max Auto-Retries (Hard Loop Breaker): ${state.draft.maxAutoAttempts}", fontSize = 12.5.sp)
                 Slider(
                     value = state.draft.maxAutoAttempts.toFloat(),
-                    onValueChange = { v -> viewModel.updateDraft { copy(maxAutoAttempts = v.toInt().coerceIn(1, 3)) } },
-                    valueRange = 1f..3f,
-                    steps = 1
+                    onValueChange = { v -> viewModel.updateDraft { copy(maxAutoAttempts = v.toInt().coerceIn(1, 6)) } },
+                    valueRange = 1f..6f,
+                    steps = 4
                 )
                 Text("Max Output Tokens Cap: ${state.draft.maxTokens}", fontSize = 12.5.sp)
                 Slider(
@@ -257,12 +257,48 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AssistChip(
-                        onClick = { viewModel.updateDraft { copy(cliCommandTemplate = "sculta {script} -o {output}") } },
-                        label = { Text("sculta", fontSize = 11.sp) }
+                        onClick = { viewModel.updateDraft { copy(cliCommandTemplate = "sculta eval --strict --scene --out {output} {script}") } },
+                        label = { Text("sculta eval", fontSize = 11.sp) }
                     )
                     AssistChip(
-                        onClick = { viewModel.updateDraft { copy(cliCommandTemplate = "npx sculta-3d {script} -o {output}") } },
+                        onClick = { viewModel.updateDraft { copy(cliCommandTemplate = "npx -y sculta-3d eval --strict --scene --out {output} {script}") } },
                         label = { Text("npx sculta-3d", fontSize = 11.sp) }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = { viewModel.syncScultaDocs() },
+                        enabled = !state.diagnostics.docsSyncRunning
+                    ) {
+                        Text(
+                            if (state.diagnostics.docsSyncRunning) "Syncing Docs..." else "Sync Sculta Docs",
+                            fontSize = 11.5.sp
+                        )
+                    }
+                    if (state.draft.cachedScultaDocs.isNotBlank()) {
+                        OutlinedButton(onClick = { viewModel.clearSyncedDocs() }) {
+                            Text("Clear", fontSize = 11.sp)
+                        }
+                    }
+                }
+                Text(
+                    text = if (state.draft.cachedScultaDocs.isNotBlank()) {
+                        "Auto-Synced Reference: ${state.draft.cachedScultaDocs.length} chars (AI को अपने-आप भेजा जाता है)"
+                    } else {
+                        "Auto-Synced Reference: अभी सिंक नहीं हुआ (Termux से exact Sculta syntax लाने के लिए 'Sync Sculta Docs' दबाएँ)"
+                    },
+                    fontSize = 11.sp,
+                    color = if (state.draft.cachedScultaDocs.isNotBlank()) StudioSuccess else StudioTextMuted
+                )
+                state.diagnostics.docsSyncResult?.let { msg ->
+                    Text(
+                        text = msg,
+                        fontSize = 11.sp,
+                        color = if (msg.startsWith("सफल")) StudioSuccess else StudioError
                     )
                 }
                 OutlinedTextField(

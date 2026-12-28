@@ -11,7 +11,9 @@ data class DiagnosticsState(
     val fetchModelsResult: String? = null,
     val fetchedModels: List<String> = emptyList(),
     val termuxTestRunning: Boolean = false,
-    val termuxTestResult: String? = null
+    val termuxTestResult: String? = null,
+    val docsSyncRunning: Boolean = false,
+    val docsSyncResult: String? = null
 )
 
 data class SettingsUiState(

@@ -16,12 +16,13 @@ data class AppSettings(
     val activeProfileId: String = "default_deepseek",
     val autoFallbackOn429: Boolean = true,
     val temperature: Float = 0.2f,
-    val maxTokens: Int = 1500,
-    val maxAutoAttempts: Int = 3,
+    val maxTokens: Int = 1800,
+    val maxAutoAttempts: Int = 5,
     val historyWindowSize: Int = 12,
     val workspacePath: String = "/storage/emulated/0/GG3DStudio/sculta_workspace",
-    val cliCommandTemplate: String = "sculta {script} -o {output}",
+    val cliCommandTemplate: String = "sculta eval --strict --scene --out {output} {script}",
     val commandTimeoutSec: Int = 90,
+    val cachedScultaDocs: String = "",
     val extraSyntaxNotes: String = ""
 ) {
     val activeProfile: ApiProfile

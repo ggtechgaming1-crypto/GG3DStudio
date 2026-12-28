@@ -368,6 +368,51 @@ class SettingsViewModel(
         }
     }
 
+
+    fun syncScultaDocs() {
+        refreshPermissions()
+        if (_uiState.value.diagnostics.docsSyncRunning) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(diagnostics = it.diagnostics.copy(docsSyncRunning = true, docsSyncResult = null))
+            }
+            val res = repository.syncScultaDocs()
+            res.fold(
+                onSuccess = { docs ->
+                    _uiState.update {
+                        it.copy(
+                            draft = repository.settingsRepository.current,
+                            diagnostics = it.diagnostics.copy(
+                                docsSyncRunning = false,
+                                docsSyncResult = "सफल: Sculta Reference सिंक हो गया (${docs.length} chars)।"
+                            )
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            diagnostics = it.diagnostics.copy(
+                                docsSyncRunning = false,
+                                docsSyncResult = "फेल: ${err.message}"
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun clearSyncedDocs() {
+        repository.settingsRepository.saveCachedScultaDocs("")
+        _uiState.update {
+            it.copy(
+                draft = repository.settingsRepository.current,
+                diagnostics = it.diagnostics.copy(docsSyncResult = "Cached docs साफ हो गए।")
+            )
+        }
+    }
+
     fun runTermuxTest() {
         refreshPermissions()
         if (_uiState.value.diagnostics.termuxTestRunning) return

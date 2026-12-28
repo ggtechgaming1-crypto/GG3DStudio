@@ -23,26 +23,41 @@ data class ScultaToolResult(
 object ScultaTool {
     const val TOOL_NAME = "generate_3d_model"
 
-    private const val MAX_OUTPUT_CHARS = 1500
+    private const val MAX_OUTPUT_CHARS = 2200
     private const val MAX_SCRIPT_CHARS = 12000
     private val SAFE_NAME_REGEX = Regex("^[a-zA-Z0-9_-]{1,40}$")
+    private val LINE_NUM_REGEX = Regex("""line\s+(\d+)""", RegexOption.IGNORE_CASE)
 
-    fun buildSystemPrompt(extraSyntaxNotes: String): String {
+    fun buildSystemPrompt(cachedScultaDocs: String, extraSyntaxNotes: String): String {
         val base = """
 You are GG 3D Studio, a focused AI 3D model generator powered by the Sculta engine (sculta-3d CLI).
 You have ONLY ONE tool: `generate_3d_model(script_code, filename)`.
 
 Strict rules:
 1. You ONLY build 3D models using Sculta declarative pipe syntax via `generate_3d_model`. Never invent or request any other tool.
-2. Keep `script_code` compact and clean (chain primitives/operations cleanly with `|` as supported by Sculta).
-3. Keep `filename` alphanumeric with underscores/hyphens only (no directories or extensions, e.g. `mug_v1`, `iron_sword`).
+2. Verified Sculta rules (NEVER violate these):
+   - Use `box(...)`, NEVER `cube(...)`.
+   - Accepted primitive functions include: `box`, `cyl`, `cylinder`, `prism`, `cone`, `frustum`, `sphere`, `icosphere`, `torus`, `revolve`, `arc_tube`, `tube`, `extrude2d`, `pipe`, `hollow_cyl`, `loft`, `sheet`, `facets`, `thread`.
+   - `color(...)` expects an RGB `(r, g, b)` or RGBA `(r, g, b, a)` tuple, NEVER a hex string.
+   - `cone(...)` requires height `h` as its 2nd positional argument (e.g. `cone(r, h)`).
+   - Follow the exact function signatures, pipe modifiers, and scene syntax in the Sculta Reference below.
+3. Keep `filename` alphanumeric with underscores/hyphens only (no folders or extensions, e.g. `fantasy_sword`).
 4. When the user asks to modify the current model, send the full updated Sculta script using the same `filename` (unless asked for a new file).
-5. If `generate_3d_model` returns an error, inspect the error, fix the script, and try again. NEVER repeat the exact same failing script.
-6. After `status: "ok"`, reply concisely (1-2 short lines) confirming the model is ready in preview/export. Do not paste huge code blocks unless asked.
+5. If `generate_3d_model` returns an error, carefully read the error AND audit EVERY line of the entire script so you fix ALL syntax errors at once in the next retry. NEVER repeat the exact same failing script.
+6. After `status: "ok"`, reply concisely (1-2 short lines) confirming the model is ready for preview and export.
 """.trimIndent()
 
-        return if (extraSyntaxNotes.isBlank()) base
-        else "$base\n\nAdditional Sculta syntax notes from user:\n${extraSyntaxNotes.take(2000)}"
+        return buildString {
+            append(base)
+            if (cachedScultaDocs.isNotBlank()) {
+                append("\n\n=== AUTO-SYNCED SCULTA REFERENCE (FROM INSTALLED CLI) ===\n")
+                append(cachedScultaDocs.take(5800))
+            }
+            if (extraSyntaxNotes.isNotBlank()) {
+                append("\n\n=== USER EXTRA SYNTAX NOTES ===\n")
+                append(extraSyntaxNotes.take(2500))
+            }
+        }
     }
 
     fun toolsArrayOnly(): JSONArray {
@@ -51,7 +66,7 @@ Strict rules:
                 "script_code",
                 JSONObject()
                     .put("type", "string")
-                    .put("description", "Compact Sculta declarative script that defines the 3D model.")
+                    .put("description", "Valid Sculta declarative script that defines the 3D model.")
             )
             put(
                 "filename",
@@ -123,12 +138,20 @@ Strict rules:
     private fun buildCliCommand(template: String, scriptFile: File, glbFile: File): String {
         val quotedScript = shellSingleQuote(scriptFile.absolutePath)
         val quotedOutput = shellSingleQuote(glbFile.absolutePath)
-        val safeTemplate = template.trim().ifEmpty { "sculta {script} -o {output}" }
+        val safeTemplate = template.trim().ifEmpty { "sculta eval --strict --scene --out {output} {script}" }
         return if (safeTemplate.contains("{script}") || safeTemplate.contains("{output}")) {
             safeTemplate.replace("{script}", quotedScript).replace("{output}", quotedOutput)
         } else {
             "$safeTemplate $quotedScript -o $quotedOutput"
         }
+    }
+
+    private fun extractFailingLineSnippet(scriptCode: String, errorOutput: String): String? {
+        val m = LINE_NUM_REGEX.find(errorOutput) ?: return null
+        val lineNo = m.groupValues[1].toIntOrNull() ?: return null
+        val lines = scriptCode.lines()
+        if (lineNo < 1 || lineNo > lines.size) return null
+        return "Line $lineNo: ${lines[lineNo - 1].trim()}"
     }
 
     suspend fun execute(
@@ -187,10 +210,14 @@ Strict rules:
             )
         }
         if (termuxRes.exitCode != 0) {
+            val failingLine = extractFailingLineSnippet(scriptCode, trimmedOutput)
             return@withContext errorResult(
-                "Sculta exited with code ${termuxRes.exitCode}: $trimmedOutput",
-                scriptText = scriptCode, filename = "$safeName.glb",
-                scriptHash = scriptHash, exitCode = termuxRes.exitCode
+                message = "Sculta exited with code ${termuxRes.exitCode}: $trimmedOutput",
+                scriptText = scriptCode,
+                filename = "$safeName.glb",
+                scriptHash = scriptHash,
+                exitCode = termuxRes.exitCode,
+                failingLine = failingLine
             )
         }
         if (!glbFile.exists() || glbFile.length() < 12L || !hasValidGlbMagic(glbFile)) {
@@ -226,15 +253,26 @@ Strict rules:
     private fun trimOutput(text: String): String {
         val clean = text.trim()
         if (clean.length <= MAX_OUTPUT_CHARS) return clean
-        return "${clean.take(400)}\n...[truncated]...\n${clean.takeLast(MAX_OUTPUT_CHARS - 420)}"
+        return "${clean.take(900)}\n...[truncated]...\n${clean.takeLast(MAX_OUTPUT_CHARS - 920)}"
     }
 
     private fun errorResult(
-        message: String, scriptText: String = "", filename: String = "",
-        scriptHash: String = "", exitCode: Int? = null
+        message: String,
+        scriptText: String = "",
+        filename: String = "",
+        scriptHash: String = "",
+        exitCode: Int? = null,
+        failingLine: String? = null
     ): ScultaToolResult {
-        val json = JSONObject().put("status", "error").put("message", message.take(MAX_OUTPUT_CHARS))
+        val json = JSONObject()
+            .put("status", "error")
+            .put("message", message.take(MAX_OUTPUT_CHARS))
         if (exitCode != null) json.put("exit_code", exitCode)
+        if (!failingLine.isNullOrBlank()) json.put("failing_line", failingLine)
+        json.put(
+            "hint",
+            "Fix this error AND audit all remaining lines in the script (primitive names, positional args, RGB/RGBA tuples in color()) before retrying."
+        )
         return ScultaToolResult(
             success = false, jsonForAi = json.toString(), scriptText = scriptText,
             filename = filename, errorMessage = message, scriptHash = scriptHash
