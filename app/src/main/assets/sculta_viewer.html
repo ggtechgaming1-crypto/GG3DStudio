@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>GG 3D Studio Preview</title>
+  <!-- Online CDN by default; for offline preview place model-viewer.min.js in assets/ and point src to ./model-viewer.min.js -->
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 42%, #1d2538 0%, #0f131d 68%, #0a0d14 100%);
+      color: #e6e9ef;
+      font-family: system-ui, -apple-system, sans-serif;
+      user-select: none;
+    }
+    model-viewer {
+      width: 100%;
+      height: 100%;
+      --poster-color: transparent;
+      background: transparent;
+    }
+    #grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(56, 189, 248, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.05) 1px, transparent 1px);
+      background-size: 28px 28px;
+      pointer-events: none;
+    }
+    #status {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+      pointer-events: none;
+      color: #9aa5b8;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    #status .icon {
+      font-size: 32px;
+      margin-bottom: 8px;
+      opacity: 0.7;
+    }
+    #controls {
+      position: absolute;
+      right: 10px;
+      bottom: 10px;
+      display: flex;
+      gap: 6px;
+      z-index: 10;
+    }
+    button {
+      background: rgba(17, 24, 39, 0.88);
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    button.active {
+      border-color: #38bdf8;
+      color: #7dd3fc;
+    }
+  </style>
+</head>
+<body>
+  <div id="grid"></div>
+
+  <model-viewer
+    id="mv"
+    camera-controls
+    auto-rotate
+    shadow-intensity="1"
+    exposure="1.05"
+    interaction-prompt="none"
+    touch-action="pan-y">
+  </model-viewer>
+
+  <div id="status">
+    <div class="icon">&#9633;</div>
+    <div id="statusText">कोई .glb मॉडल लोड नहीं है। नीचे प्रॉम्प्ट लिखें।</div>
+  </div>
+
+  <div id="controls">
+    <button id="toggleGrid" class="active">Grid</button>
+    <button id="toggleRot" class="active">Rotate</button>
+    <button id="resetCam">Reset</button>
+  </div>
+
+  <script>
+    const mv = document.getElementById('mv');
+    const statusEl = document.getElementById('status');
+    const statusText = document.getElementById('statusText');
+    const grid = document.getElementById('grid');
+    const btnGrid = document.getElementById('toggleGrid');
+    const btnRot = document.getElementById('toggleRot');
+    const btnReset = document.getElementById('resetCam');
+
+    mv.addEventListener('load', () => {
+      statusEl.style.display = 'none';
+    });
+
+    mv.addEventListener('error', () => {
+      statusEl.style.display = 'flex';
+      statusText.textContent = '3D प्रीव्यू लोड नहीं हो सका। (.glb फाइल या इंटरनेट जाँचें)';
+    });
+
+    btnGrid.addEventListener('click', () => {
+      const hidden = grid.style.display === 'none';
+      grid.style.display = hidden ? 'block' : 'none';
+      btnGrid.classList.toggle('active', hidden);
+    });
+
+    btnRot.addEventListener('click', () => {
+      if (mv.hasAttribute('auto-rotate')) {
+        mv.removeAttribute('auto-rotate');
+        btnRot.classList.remove('active');
+      } else {
+        mv.setAttribute('auto-rotate', '');
+        btnRot.classList.add('active');
+      }
+    });
+
+    btnReset.addEventListener('click', () => {
+      mv.cameraOrbit = 'auto auto auto';
+      mv.fieldOfView = 'auto';
+    });
+
+    function checkViewerDefined() {
+      if (!window.customElements || !window.customElements.get('model-viewer')) {
+        statusEl.style.display = 'flex';
+        statusText.textContent = 'model-viewer स्क्रिप्ट लोड नहीं हुई (इंटरनेट बंद हो सकता है)। ऑफ़लाइन प्रीव्यू के लिए model-viewer.min.js को assets/ फोल्डर में रखें।';
+      }
+    }
+
+    setTimeout(checkViewerDefined, 4500);
+
+    window.loadGlb = (url) => {
+      statusEl.style.display = 'flex';
+      statusText.textContent = '3D मॉडल लोड हो रहा है...';
+      mv.src = url;
+    };
+
+    window.clearGlb = () => {
+      mv.removeAttribute('src');
+      statusEl.style.display = 'flex';
+      statusText.textContent = 'कोई .glb मॉडल लोड नहीं है। नीचे प्रॉम्प्ट लिखें।';
+    };
+  </script>
+</body>
+</html>
