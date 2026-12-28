@@ -41,14 +41,10 @@ Strict rules:
 6. After `status: "ok"`, reply concisely (1-2 short lines) confirming the model is ready in preview/export. Do not paste huge code blocks unless asked.
 """.trimIndent()
 
-        return if (extraSyntaxNotes.isBlank()) {
-            base
-        } else {
-            "$base\n\nAdditional Sculta syntax notes from user:\n${extraSyntaxNotes.take(2000)}"
-        }
+        return if (extraSyntaxNotes.isBlank()) base
+        else "$base\n\nAdditional Sculta syntax notes from user:\n${extraSyntaxNotes.take(2000)}"
     }
 
-    /** Single-tool OpenAI/DeepSeek/Gemini schema array */
     fun toolsArrayOnly(): JSONArray {
         val properties = JSONObject().apply {
             put(
@@ -64,7 +60,6 @@ Strict rules:
                     .put("description", "Base model filename without extension or path (only a-z, A-Z, 0-9, _, -).")
             )
         }
-
         val parameters = JSONObject()
             .put("type", "object")
             .put("properties", properties)
@@ -78,16 +73,12 @@ Strict rules:
             )
             .put("parameters", parameters)
 
-        val toolObj = JSONObject()
-            .put("type", "function")
-            .put("function", functionObj)
-
-        return JSONArray().put(toolObj)
+        return JSONArray().put(
+            JSONObject().put("type", "function").put("function", functionObj)
+        )
     }
 
-    fun workspaceDir(path: String): File = File(path).apply {
-        if (!exists()) mkdirs()
-    }
+    fun workspaceDir(path: String): File = File(path).apply { if (!exists()) mkdirs() }
 
     fun listSavedModels(workspacePath: String): List<GlbModelItem> {
         val dir = File(workspacePath)
@@ -108,8 +99,7 @@ Strict rules:
     }
 
     fun sanitizeFilename(raw: String): String {
-        val cleaned = raw
-            .trim()
+        val cleaned = raw.trim()
             .substringAfterLast('/')
             .substringAfterLast('\\')
             .removeSuffix(".glb")
@@ -118,12 +108,8 @@ Strict rules:
             .replace(Regex("[^a-zA-Z0-9_-]"), "_")
             .take(40)
             .trim('_')
-
-        return if (cleaned.isNotEmpty() && SAFE_NAME_REGEX.matches(cleaned)) {
-            cleaned
-        } else {
-            "model_${System.currentTimeMillis() % 100000}"
-        }
+        return if (cleaned.isNotEmpty() && SAFE_NAME_REGEX.matches(cleaned)) cleaned
+        else "model_${System.currentTimeMillis() % 100000}"
     }
 
     fun sha256(text: String): String {
@@ -139,9 +125,7 @@ Strict rules:
         val quotedOutput = shellSingleQuote(glbFile.absolutePath)
         val safeTemplate = template.trim().ifEmpty { "sculta {script} -o {output}" }
         return if (safeTemplate.contains("{script}") || safeTemplate.contains("{output}")) {
-            safeTemplate
-                .replace("{script}", quotedScript)
-                .replace("{output}", quotedOutput)
+            safeTemplate.replace("{script}", quotedScript).replace("{output}", quotedOutput)
         } else {
             "$safeTemplate $quotedScript -o $quotedOutput"
         }
@@ -162,16 +146,12 @@ Strict rules:
         val rawName = args.optString("filename", "model")
         val scriptHash = sha256(scriptCode)
 
-        // Local pre-check before touching Termux
         if (scriptCode.isBlank()) {
-            return@withContext errorResult(
-                message = "script_code is empty. Provide valid Sculta syntax.",
-                scriptHash = scriptHash
-            )
+            return@withContext errorResult("script_code is empty. Provide valid Sculta syntax.", scriptHash = scriptHash)
         }
         if (scriptCode.length > MAX_SCRIPT_CHARS) {
             return@withContext errorResult(
-                message = "script_code too large (${scriptCode.length} chars; max $MAX_SCRIPT_CHARS).",
+                "script_code too large (${scriptCode.length} chars; max $MAX_SCRIPT_CHARS).",
                 scriptHash = scriptHash
             )
         }
@@ -185,20 +165,14 @@ Strict rules:
 
         val scriptFile = File(dir, "$safeName.sculta")
         val glbFile = File(dir, "$safeName.glb")
-
-        // Delete stale output so a failed compile never masquerades as success
-        if (glbFile.exists()) {
-            glbFile.delete()
-        }
+        if (glbFile.exists()) glbFile.delete()
 
         try {
             scriptFile.writeText(scriptCode, Charsets.UTF_8)
         } catch (e: Exception) {
             return@withContext errorResult(
-                message = "Failed to save script at ${scriptFile.absolutePath}: ${e.message}. Grant All Files Access in Settings.",
-                scriptText = scriptCode,
-                filename = "$safeName.glb",
-                scriptHash = scriptHash
+                "Failed to save script at ${scriptFile.absolutePath}: ${e.message}. Grant All Files Access in Settings.",
+                scriptText = scriptCode, filename = "$safeName.glb", scriptHash = scriptHash
             )
         }
 
@@ -208,31 +182,22 @@ Strict rules:
 
         if (!termuxRes.launchError.isNullOrBlank()) {
             return@withContext errorResult(
-                message = termuxRes.launchError,
-                scriptText = scriptCode,
-                filename = "$safeName.glb",
-                scriptHash = scriptHash,
-                exitCode = termuxRes.exitCode
+                termuxRes.launchError, scriptText = scriptCode, filename = "$safeName.glb",
+                scriptHash = scriptHash, exitCode = termuxRes.exitCode
             )
         }
-
         if (termuxRes.exitCode != 0) {
             return@withContext errorResult(
-                message = "Sculta exited with code ${termuxRes.exitCode}: $trimmedOutput",
-                scriptText = scriptCode,
-                filename = "$safeName.glb",
-                scriptHash = scriptHash,
-                exitCode = termuxRes.exitCode
+                "Sculta exited with code ${termuxRes.exitCode}: $trimmedOutput",
+                scriptText = scriptCode, filename = "$safeName.glb",
+                scriptHash = scriptHash, exitCode = termuxRes.exitCode
             )
         }
-
         if (!glbFile.exists() || glbFile.length() < 12L || !hasValidGlbMagic(glbFile)) {
             return@withContext errorResult(
-                message = "Exit code was 0, but no valid .glb was generated at ${glbFile.absolutePath}. Output: $trimmedOutput",
-                scriptText = scriptCode,
-                filename = "$safeName.glb",
-                scriptHash = scriptHash,
-                exitCode = termuxRes.exitCode
+                "Exit code was 0, but no valid .glb was generated at ${glbFile.absolutePath}. Output: $trimmedOutput",
+                scriptText = scriptCode, filename = "$safeName.glb",
+                scriptHash = scriptHash, exitCode = termuxRes.exitCode
             )
         }
 
@@ -244,57 +209,35 @@ Strict rules:
             .toString()
 
         ScultaToolResult(
-            success = true,
-            jsonForAi = okJson,
-            glbFile = glbFile,
-            scriptText = scriptCode,
-            filename = glbFile.name,
-            scriptHash = scriptHash
+            success = true, jsonForAi = okJson, glbFile = glbFile,
+            scriptText = scriptCode, filename = glbFile.name, scriptHash = scriptHash
         )
     }
 
-    /** Valid GLB header starts with ASCII "glTF" (0x67 0x6C 0x54 0x46) */
     private fun hasValidGlbMagic(file: File): Boolean = try {
         FileInputStream(file).use { input ->
             val header = ByteArray(4)
             input.read(header) == 4 &&
-                header[0] == 0x67.toByte() &&
-                header[1] == 0x6C.toByte() &&
-                header[2] == 0x54.toByte() &&
-                header[3] == 0x46.toByte()
+                header[0] == 0x67.toByte() && header[1] == 0x6C.toByte() &&
+                header[2] == 0x54.toByte() && header[3] == 0x46.toByte()
         }
-    } catch (_: Exception) {
-        false
-    }
+    } catch (_: Exception) { false }
 
     private fun trimOutput(text: String): String {
         val clean = text.trim()
         if (clean.length <= MAX_OUTPUT_CHARS) return clean
-        val head = clean.take(400)
-        val tail = clean.takeLast(MAX_OUTPUT_CHARS - 420)
-        return "$head\n...[truncated]...\n$tail"
+        return "${clean.take(400)}\n...[truncated]...\n${clean.takeLast(MAX_OUTPUT_CHARS - 420)}"
     }
 
     private fun errorResult(
-        message: String,
-        scriptText: String = "",
-        filename: String = "",
-        scriptHash: String = "",
-        exitCode: Int? = null
+        message: String, scriptText: String = "", filename: String = "",
+        scriptHash: String = "", exitCode: Int? = null
     ): ScultaToolResult {
-        val json = JSONObject()
-            .put("status", "error")
-            .put("message", message.take(MAX_OUTPUT_CHARS))
-        if (exitCode != null) {
-            json.put("exit_code", exitCode)
-        }
+        val json = JSONObject().put("status", "error").put("message", message.take(MAX_OUTPUT_CHARS))
+        if (exitCode != null) json.put("exit_code", exitCode)
         return ScultaToolResult(
-            success = false,
-            jsonForAi = json.toString(),
-            scriptText = scriptText,
-            filename = filename,
-            errorMessage = message,
-            scriptHash = scriptHash
+            success = false, jsonForAi = json.toString(), scriptText = scriptText,
+            filename = filename, errorMessage = message, scriptHash = scriptHash
         )
     }
 }

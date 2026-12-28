@@ -47,17 +47,13 @@ class TermuxBridge(private val context: Context) {
     ): TermuxCommandResult {
         if (!isTermuxInstalled()) {
             return TermuxCommandResult(
-                exitCode = -1,
-                stdout = "",
-                stderr = "",
+                exitCode = -1, stdout = "", stderr = "",
                 launchError = "Termux ऐप इंस्टॉल नहीं मिला (F-Droid वाला Termux उपयोग करें)।"
             )
         }
         if (!hasRunCommandPermission()) {
             return TermuxCommandResult(
-                exitCode = -1,
-                stdout = "",
-                stderr = "",
+                exitCode = -1, stdout = "", stderr = "",
                 launchError = "Termux RUN_COMMAND परमिशन नहीं मिली। Settings में जाकर 'Termux Perm' पर टैप करें।"
             )
         }
@@ -100,17 +96,13 @@ class TermuxBridge(private val context: Context) {
             } catch (e: SecurityException) {
                 TermuxResultReceiver.unregister(requestId)
                 return TermuxCommandResult(
-                    exitCode = -1,
-                    stdout = "",
-                    stderr = "",
+                    exitCode = -1, stdout = "", stderr = "",
                     launchError = "Termux SecurityException: ~/.termux/termux.properties में allow-external-apps=true सेट करके termux-reload-settings चलाएँ। (${e.message})"
                 )
             } catch (e: Exception) {
                 TermuxResultReceiver.unregister(requestId)
                 return TermuxCommandResult(
-                    exitCode = -1,
-                    stdout = "",
-                    stderr = "",
+                    exitCode = -1, stdout = "", stderr = "",
                     launchError = "Termux सर्विस स्टार्ट नहीं हुई: ${e.message}"
                 )
             }
@@ -118,9 +110,7 @@ class TermuxBridge(private val context: Context) {
             withTimeoutOrNull(timeoutSec * 1000L) {
                 deferred.await()
             } ?: TermuxCommandResult(
-                exitCode = -2,
-                stdout = "",
-                stderr = "",
+                exitCode = -2, stdout = "", stderr = "",
                 launchError = "Termux कमांड टाइमआउट (${timeoutSec}s)। चेक करें कि allow-external-apps=true है और Termux बैकग्राउंड में किल नहीं हुआ।"
             )
         } finally {

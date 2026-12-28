@@ -2,13 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Network for AI APIs & <model-viewer> CDN -->
     <uses-permission android:name="android.permission.INTERNET" />
-
-    <!-- Termux RUN_COMMAND plugin permission -->
     <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
-
-    <!-- Shared storage so Termux & GG 3D Studio share sculta_workspace -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
@@ -19,7 +14,6 @@
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
 
-    <!-- Android 11+ package visibility for Termux -->
     <queries>
         <package android:name="com.termux" />
         <intent>
@@ -49,7 +43,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Explicit PendingIntent target for Termux RUN_COMMAND results -->
         <receiver
             android:name=".data.TermuxResultReceiver"
             android:exported="false" />

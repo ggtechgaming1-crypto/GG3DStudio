@@ -21,7 +21,9 @@ data class ChatMessage(
 data class ToolCall(
     val id: String,
     val name: String,
-    val argumentsJson: String
+    val argumentsJson: String,
+    val extraContentJson: String? = null,
+    val thoughtSignature: String? = null
 )
 
 data class TokenUsage(
@@ -40,7 +42,12 @@ data class AiResponse(
     val text: String?,
     val toolCalls: List<ToolCall> = emptyList(),
     val usage: TokenUsage = TokenUsage(),
-    val error: String? = null
+    val error: String? = null,
+    val httpStatusCode: Int? = null,
+    val reasoningContent: String? = null,
+    val usedProfileName: String? = null,
+    val usedModelId: String? = null,
+    val switchedFromProfileName: String? = null
 )
 
 data class GlbModelItem(

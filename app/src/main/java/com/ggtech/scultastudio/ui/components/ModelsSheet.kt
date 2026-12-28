@@ -32,10 +32,7 @@ fun ModelsSheet(
     onDelete: (GlbModelItem) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
-    ) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -48,7 +45,6 @@ fun ModelsSheet(
                 fontSize = 16.sp
             )
             Spacer(Modifier.height(10.dp))
-
             if (models.isEmpty()) {
                 Text(
                     text = "अभी sculta_workspace में कोई .glb फाइल नहीं है।",
@@ -65,10 +61,7 @@ fun ModelsSheet(
                         Surface(
                             color = StudioSurfaceAlt,
                             shape = RoundedCornerShape(10.dp),
-                            onClick = {
-                                onSelect(item)
-                                onDismiss()
-                            },
+                            onClick = { onSelect(item); onDismiss() },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -77,35 +70,16 @@ fun ModelsSheet(
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.ViewInAr,
-                                    contentDescription = null,
-                                    tint = StudioAccent,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                Icon(Icons.Default.ViewInAr, null, tint = StudioAccent, modifier = Modifier.size(22.dp))
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.name,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.5.sp
-                                    )
+                                    Text(item.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                                     val kb = (item.sizeBytes / 1024L).coerceAtLeast(1L)
-                                    val time = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
-                                        .format(Date(item.lastModified))
-                                    Text(
-                                        text = "$kb KB • $time",
-                                        color = StudioTextMuted,
-                                        fontSize = 11.sp
-                                    )
+                                    val time = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(item.lastModified))
+                                    Text("$kb KB • $time", color = StudioTextMuted, fontSize = 11.sp)
                                 }
                                 IconButton(onClick = { onDelete(item) }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Delete",
-                                        tint = StudioError,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    Icon(Icons.Default.Delete, "Delete", tint = StudioError, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }

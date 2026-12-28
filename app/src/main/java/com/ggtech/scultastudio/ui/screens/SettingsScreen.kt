@@ -8,34 +8,44 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
-import androidx.compose.foundation.horizontalScroll
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ggtech.scultastudio.data.TermuxBridge
-import com.ggtech.scultastudio.model.ApiPresets
+import com.ggtech.scultastudio.model.ApiProfile
+import com.ggtech.scultastudio.ui.components.ApiProfileEditorDialog
+import com.ggtech.scultastudio.ui.components.ExportApiDialog
+import com.ggtech.scultastudio.ui.components.ImportPreviewDialog
+import com.ggtech.scultastudio.ui.components.PasteApiJsonDialog
 import com.ggtech.scultastudio.ui.theme.*
 import com.ggtech.scultastudio.viewmodel.SettingsViewModel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,11 +56,33 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-    var showKey by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
-        viewModel.refreshPermissions()
+    val importFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch { viewModel.importProfilesFromUri(context, uri) }
+        }
     }
+
+    val exportFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val res = viewModel.exportProfilesToUri(context, uri)
+                val msg = res.fold(
+                    onSuccess = { it },
+                    onFailure = { "Export फेल: ${it.message}" }
+                )
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                viewModel.dismissExportDialog()
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { viewModel.refreshPermissions() }
 
     Scaffold(
         containerColor = StudioBg,
@@ -62,11 +94,7 @@ fun SettingsScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = StudioTextPrimary
-                        )
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = StudioTextPrimary)
                     }
                 },
                 title = { Text("API, Termux & Sculta Settings", fontSize = 16.sp) },
@@ -88,139 +116,130 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             state.savedBanner?.let { msg ->
-                Surface(color = StudioSurfaceAlt, shape = RoundedCornerShape(8.dp)) {
-                    Text(
-                        text = msg,
-                        color = StudioSuccess,
-                        fontSize = 12.5.sp,
-                        modifier = Modifier.padding(10.dp)
-                    )
+                Surface(color = Color(0xFF132D26), shape = RoundedCornerShape(8.dp)) {
+                    Text(msg, color = StudioSuccess, fontSize = 12.5.sp, modifier = Modifier.padding(10.dp))
+                }
+            }
+            state.errorBanner?.let { msg ->
+                Surface(color = Color(0xFF3A1A20), shape = RoundedCornerShape(8.dp)) {
+                    Text(msg, color = StudioError, fontSize = 12.5.sp, modifier = Modifier.padding(10.dp))
                 }
             }
 
-            // ===== Section 1: API Provider Settings =====
-            SectionCard("1. AI API कनेक्शन (OpenAI Compatible)") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ApiPresets.ALL.forEach { preset ->
-                        FilterChip(
-                            selected = state.draft.providerId == preset.id,
-                            onClick = { viewModel.applyPreset(preset) },
-                            label = { Text(preset.label, fontSize = 11.5.sp) }
+            SectionCard("1. API Profiles (GG Code Import / Export)") {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(
+                        onClick = { importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.FileUpload, null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Import File", fontSize = 11.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.openPasteImportDialog() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.ContentPaste, null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Paste JSON", fontSize = 11.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.openExportDialog() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.FileDownload, null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Export", fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+
+                Text(
+                    "GG Code से export की गई JSON फाइल (multi-profile, array, map या single object) यहाँ सीधे import हो जाएगी।",
+                    fontSize = 11.sp,
+                    color = StudioTextMuted
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.draft.profiles.forEach { profile ->
+                        val isActive = profile.id == state.draft.activeProfileId
+                        val isTesting = state.diagnostics.apiTestRunning &&
+                            state.diagnostics.apiTestProfileId == profile.id
+                        val testResultForThis = if (state.diagnostics.apiTestProfileId == profile.id) {
+                            state.diagnostics.apiTestResult
+                        } else null
+
+                        ProfileCard(
+                            profile = profile,
+                            isActive = isActive,
+                            isTesting = isTesting,
+                            testResult = testResultForThis,
+                            canDelete = state.draft.profiles.size > 1,
+                            onSelectActive = { viewModel.setActiveProfile(profile.id) },
+                            onEdit = { viewModel.openEditProfile(profile) },
+                            onDuplicate = { viewModel.duplicateProfile(profile) },
+                            onTest = { viewModel.runProfileTest(profile) },
+                            onDelete = { viewModel.deleteProfile(profile.id) }
                         )
                     }
                 }
 
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = state.draft.baseUrl,
-                    onValueChange = { v -> viewModel.updateDraft { copy(baseUrl = v) } },
-                    label = { Text("Base URL") },
-                    singleLine = true,
+                OutlinedButton(
+                    onClick = { viewModel.openNewProfileEditor() },
                     modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = state.draft.modelId,
-                    onValueChange = { v -> viewModel.updateDraft { copy(modelId = v) } },
-                    label = { Text("Model ID") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = state.draft.apiKey,
-                    onValueChange = { v -> viewModel.updateDraft { copy(apiKey = v) } },
-                    label = {
-                        Text(
-                            if (state.draft.isLocalEndpoint) "API Key (Local के लिए optional)"
-                            else "API Key"
-                        )
-                    },
-                    singleLine = true,
-                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showKey = !showKey }) {
-                            Icon(
-                                imageVector = if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = "Toggle API Key"
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                ) {
+                    Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("नया API Profile जोड़ें", fontSize = 12.5.sp)
+                }
+
+                HorizontalDivider(color = StudioBorder)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
-                        onClick = { viewModel.runApiTest() },
-                        enabled = !state.diagnostics.apiTestRunning
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto-Fallback on HTTP 429", fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            if (state.diagnostics.apiTestRunning) "Testing..." else "Test API",
-                            fontSize = 12.sp
+                            "Rate limit आने पर अगला enabled API profile अपने-आप try होगा।",
+                            fontSize = 10.5.sp,
+                            color = StudioTextMuted
                         )
                     }
-                    Button(onClick = { viewModel.saveSettings() }) {
-                        Text("Save Settings", fontSize = 12.sp)
-                    }
-                }
-
-                state.diagnostics.apiTestResult?.let { result ->
-                    Text(
-                        text = result,
-                        color = if (result.startsWith("सफल")) StudioSuccess else StudioError,
-                        fontSize = 12.sp
+                    Switch(
+                        checked = state.draft.autoFallbackOn429,
+                        onCheckedChange = { checked -> viewModel.updateDraft { copy(autoFallbackOn429 = checked) } }
                     )
                 }
             }
 
-            // ===== Section 2: Loop Breaker & Token Guards =====
             SectionCard("2. Loop Breaker & टोकन सुरक्षा") {
-                Text(
-                    text = "Max Auto-Retries (Hard Loop Breaker): ${state.draft.maxAutoAttempts}",
-                    fontSize = 12.5.sp
-                )
+                Text("Max Auto-Retries (Hard Loop Breaker): ${state.draft.maxAutoAttempts}", fontSize = 12.5.sp)
                 Slider(
                     value = state.draft.maxAutoAttempts.toFloat(),
-                    onValueChange = { v ->
-                        viewModel.updateDraft { copy(maxAutoAttempts = v.toInt().coerceIn(1, 3)) }
-                    },
+                    onValueChange = { v -> viewModel.updateDraft { copy(maxAutoAttempts = v.toInt().coerceIn(1, 3)) } },
                     valueRange = 1f..3f,
                     steps = 1
                 )
-
-                Text(
-                    text = "Max Output Tokens Cap: ${state.draft.maxTokens}",
-                    fontSize = 12.5.sp
-                )
+                Text("Max Output Tokens Cap: ${state.draft.maxTokens}", fontSize = 12.5.sp)
                 Slider(
                     value = state.draft.maxTokens.toFloat(),
-                    onValueChange = { v ->
-                        viewModel.updateDraft { copy(maxTokens = (v.toInt() / 100) * 100) }
-                    },
+                    onValueChange = { v -> viewModel.updateDraft { copy(maxTokens = (v.toInt() / 100) * 100) } },
                     valueRange = 500f..4000f
                 )
-
-                Text(
-                    text = "API History Window (Auto-Pruning): ${state.draft.historyWindowSize} messages",
-                    fontSize = 12.5.sp
-                )
+                Text("API History Window (Auto-Pruning): ${state.draft.historyWindowSize} messages", fontSize = 12.5.sp)
                 Slider(
                     value = state.draft.historyWindowSize.toFloat(),
-                    onValueChange = { v ->
-                        viewModel.updateDraft { copy(historyWindowSize = v.toInt().coerceIn(4, 24)) }
-                    },
+                    onValueChange = { v -> viewModel.updateDraft { copy(historyWindowSize = v.toInt().coerceIn(4, 24)) } },
                     valueRange = 4f..24f
                 )
             }
 
-            // ===== Section 3: Sculta CLI & Workspace =====
             SectionCard("3. Sculta 3D CLI & Workspace") {
                 OutlinedTextField(
                     value = state.draft.workspacePath,
@@ -257,27 +276,16 @@ fun SettingsScreen(
                 )
             }
 
-            // ===== Section 4: Termux Plugin Permissions & Diagnostics =====
             SectionCard("4. Termux Plugin परमिशन और जाँच") {
                 val diag = state.diagnostics
                 StatusRow("Termux ऐप इंस्टॉल्ड", diag.termuxInstalled)
                 StatusRow("RUN_COMMAND परमिशन", diag.termuxPermissionGranted)
                 StatusRow("Storage एक्सेस (All Files)", diag.storagePermissionGranted)
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(onClick = onRequestTermuxPermission) {
-                        Text("Termux Perm", fontSize = 11.5.sp)
-                    }
-                    OutlinedButton(onClick = { openAllFilesSettings(context) }) {
-                        Text("Storage Perm", fontSize = 11.5.sp)
-                    }
-                    Button(
-                        onClick = { viewModel.runTermuxTest() },
-                        enabled = !diag.termuxTestRunning
-                    ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onRequestTermuxPermission) { Text("Termux Perm", fontSize = 11.5.sp) }
+                    OutlinedButton(onClick = { openAllFilesSettings(context) }) { Text("Storage Perm", fontSize = 11.5.sp) }
+                    Button(onClick = { viewModel.runTermuxTest() }, enabled = !diag.termuxTestRunning) {
                         Icon(Icons.Default.Terminal, null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(if (diag.termuxTestRunning) "..." else "Test", fontSize = 11.5.sp)
@@ -285,47 +293,19 @@ fun SettingsScreen(
                 }
 
                 diag.termuxTestResult?.let { out ->
-                    Surface(
-                        color = StudioBg,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = out,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.5.sp,
-                            color = StudioTextPrimary,
-                            modifier = Modifier.padding(8.dp)
-                        )
+                    Surface(color = StudioBg, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(out, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, color = StudioTextPrimary, modifier = Modifier.padding(8.dp))
                     }
                 }
 
-                Text(
-                    text = "Termux One-Time Setup कमांड:",
-                    fontSize = 11.5.sp,
-                    color = StudioTextMuted
-                )
-                Surface(
-                    color = StudioBg,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Text("Termux One-Time Setup कमांड:", fontSize = 11.5.sp, color = StudioTextMuted)
+                Surface(color = StudioBg, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(8.dp)) {
-                        Text(
-                            text = TermuxBridge.TERMUX_SETUP_SNIPPET,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            color = StudioAccent
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.End,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        Text(TermuxBridge.TERMUX_SETUP_SNIPPET, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = StudioAccent)
+                        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                             TextButton(onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(
-                                    ClipData.newPlainText("termux_setup", TermuxBridge.TERMUX_SETUP_SNIPPET)
-                                )
+                                cm.setPrimaryClip(ClipData.newPlainText("termux_setup", TermuxBridge.TERMUX_SETUP_SNIPPET))
                                 Toast.makeText(context, "Setup कमांड कॉपी हो गया", Toast.LENGTH_SHORT).show()
                             }) {
                                 Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(13.dp))
@@ -340,26 +320,163 @@ fun SettingsScreen(
             Spacer(Modifier.height(16.dp))
         }
     }
+
+    state.editingProfile?.let { editing ->
+        val isEditorTest = state.diagnostics.apiTestRunning &&
+            state.diagnostics.apiTestProfileId == editing.id
+        val editorTestResult = if (state.diagnostics.apiTestProfileId == editing.id) {
+            state.diagnostics.apiTestResult
+        } else null
+
+        ApiProfileEditorDialog(
+            profile = editing,
+            isNew = state.isEditingNewProfile,
+            testRunning = isEditorTest,
+            testResult = editorTestResult,
+            fetchModelsRunning = state.diagnostics.fetchModelsRunning,
+            fetchModelsResult = state.diagnostics.fetchModelsResult,
+            onApplyPreset = { viewModel.applyPresetToEditor(it) },
+            onUpdate = { viewModel.updateEditingProfile(it) },
+            onTest = { viewModel.runProfileTest(it) },
+            onFetchModels = { viewModel.fetchModelsForEditor() },
+            onSave = { viewModel.commitEditingProfile() },
+            onDismiss = { viewModel.dismissProfileEditor() }
+        )
+    }
+
+    if (state.showPasteImportDialog) {
+        PasteApiJsonDialog(
+            onImportJson = { viewModel.previewImportJson(it) },
+            onDismiss = { viewModel.dismissPasteImportDialog() }
+        )
+    }
+
+    state.pendingImportPreview?.let { preview ->
+        ImportPreviewDialog(
+            preview = preview,
+            onConfirm = { mode -> viewModel.confirmImport(mode) },
+            onDismiss = { viewModel.dismissImportPreview() }
+        )
+    }
+
+    if (state.showExportDialog) {
+        ExportApiDialog(
+            profileCount = state.draft.profiles.size,
+            includeKeys = state.exportIncludeKeys,
+            onToggleIncludeKeys = { viewModel.setExportIncludeKeys(it) },
+            onSaveFile = { exportFileLauncher.launch("gg_api_profiles.json") },
+            onCopyJson = {
+                val json = viewModel.buildExportJson()
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("gg_api_profiles", json))
+                Toast.makeText(context, "API Profiles JSON कॉपी हो गया", Toast.LENGTH_SHORT).show()
+                viewModel.dismissExportDialog()
+            },
+            onDismiss = { viewModel.dismissExportDialog() }
+        )
+    }
+}
+
+@Composable
+private fun ProfileCard(
+    profile: ApiProfile,
+    isActive: Boolean,
+    isTesting: Boolean,
+    testResult: String?,
+    canDelete: Boolean,
+    onSelectActive: () -> Unit,
+    onEdit: () -> Unit,
+    onDuplicate: () -> Unit,
+    onTest: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        color = if (isActive) Color(0xFF122C42) else StudioSurfaceAlt,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = if (isActive) Icons.Default.CheckCircle else Icons.Default.Error,
+                    contentDescription = null,
+                    tint = when {
+                        isActive -> StudioAccent
+                        profile.isConfigured -> StudioSuccess
+                        else -> StudioError
+                    },
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "${profile.name} (${profile.apiMode.label})",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "${profile.modelId.ifBlank { "No model" }} • Key: ${profile.maskedKey}",
+                        fontSize = 11.sp,
+                        color = StudioTextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!isActive) {
+                    TextButton(onClick = onSelectActive, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                        Text("Use", fontSize = 11.5.sp, color = StudioAccent)
+                    }
+                } else {
+                    Surface(color = Color(0xFF0C4A6E), shape = RoundedCornerShape(4.dp)) {
+                        Text(
+                            "ACTIVE",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFBAE6FD),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(28.dp)) {
+                    Icon(Icons.Default.Edit, null, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("Edit", fontSize = 11.sp)
+                }
+                TextButton(onClick = onTest, enabled = !isTesting, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(28.dp)) {
+                    Text(if (isTesting) "Testing..." else "Test", fontSize = 11.sp)
+                }
+                TextButton(onClick = onDuplicate, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(28.dp)) {
+                    Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("Copy", fontSize = 11.sp)
+                }
+                Spacer(Modifier.weight(1f))
+                if (canDelete) {
+                    IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.Delete, "Delete", tint = StudioError, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+            testResult?.let { res ->
+                Text(res, fontSize = 10.5.sp, color = if (res.startsWith("सफल")) StudioSuccess else StudioError)
+            }
+        }
+    }
 }
 
 @Composable
 private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        color = StudioSurface,
-        shape = RoundedCornerShape(12.dp),
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = title,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.5.sp,
-                color = StudioAccent
-            )
+    Surface(color = StudioSurface, shape = RoundedCornerShape(12.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = StudioAccent)
             content()
         }
     }
@@ -375,22 +492,20 @@ private fun StatusRow(label: String, ok: Boolean) {
             modifier = Modifier.size(16.dp)
         )
         Spacer(Modifier.width(6.dp))
-        Text(text = label, fontSize = 12.5.sp, color = StudioTextPrimary)
+        Text(label, fontSize = 12.5.sp, color = StudioTextPrimary)
     }
 }
 
 private fun openAllFilesSettings(context: Context) {
     try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+            context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
                 data = Uri.parse("package:${context.packageName}")
-            }
-            context.startActivity(intent)
+            })
         } else {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.parse("package:${context.packageName}")
-            }
-            context.startActivity(intent)
+            })
         }
     } catch (_: Exception) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

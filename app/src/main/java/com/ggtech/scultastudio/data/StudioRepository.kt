@@ -3,6 +3,7 @@ package com.ggtech.scultastudio.data
 import android.content.Context
 import android.net.Uri
 import com.ggtech.scultastudio.model.AiResponse
+import com.ggtech.scultastudio.model.ApiProfile
 import com.ggtech.scultastudio.model.AppSettings
 import com.ggtech.scultastudio.model.GlbModelItem
 import com.ggtech.scultastudio.model.TermuxCommandResult
@@ -20,25 +21,50 @@ class StudioRepository(
 ) {
     val settingsFlow: StateFlow<AppSettings> = settingsRepository.settings
 
-    suspend fun requestAiTurn(
-        messagesJson: JSONArray
-    ): AiResponse {
+    suspend fun requestAiTurn(messagesJson: JSONArray): AiResponse {
         val cfg = settingsRepository.current
-        return apiClient.sendIsolatedTurn(
-            settings = cfg,
-            systemPrompt = ScultaTool.buildSystemPrompt(cfg.extraSyntaxNotes),
+        val primary = cfg.activeProfile
+        val systemPrompt = ScultaTool.buildSystemPrompt(cfg.extraSyntaxNotes)
+        val toolsOnly = ScultaTool.toolsArrayOnly()
+
+        val firstResp = apiClient.sendIsolatedTurn(
+            profile = primary,
+            defaultTemperature = cfg.temperature,
+            defaultMaxTokens = cfg.maxTokens,
+            systemPrompt = systemPrompt,
             messagesJson = messagesJson,
-            toolsOnly = ScultaTool.toolsArrayOnly()
+            toolsOnly = toolsOnly
         )
+
+        if (firstResp.httpStatusCode == 429 && cfg.autoFallbackOn429) {
+            val fallbacks = cfg.fallbackCandidates(excludeId = primary.id)
+            var lastResp: AiResponse = firstResp
+            for (alt in fallbacks) {
+                val altResp = apiClient.sendIsolatedTurn(
+                    profile = alt,
+                    defaultTemperature = cfg.temperature,
+                    defaultMaxTokens = cfg.maxTokens,
+                    systemPrompt = systemPrompt,
+                    messagesJson = messagesJson,
+                    toolsOnly = toolsOnly
+                )
+                if (altResp.error == null) {
+                    return altResp.copy(switchedFromProfileName = primary.name)
+                }
+                lastResp = altResp.copy(switchedFromProfileName = primary.name)
+            }
+            return lastResp
+        }
+
+        return firstResp
     }
 
-    suspend fun executeScultaTool(rawArgsJson: String): ScultaToolResult {
-        return ScultaTool.execute(
+    suspend fun executeScultaTool(rawArgsJson: String): ScultaToolResult =
+        ScultaTool.execute(
             rawArgsJson = rawArgsJson,
             settings = settingsRepository.current,
             termuxBridge = termuxBridge
         )
-    }
 
     suspend fun listModels(): List<GlbModelItem> = withContext(Dispatchers.IO) {
         ScultaTool.listSavedModels(settingsRepository.current.workspacePath)
@@ -53,9 +79,7 @@ class StudioRepository(
     suspend fun readScriptText(item: GlbModelItem): String? = withContext(Dispatchers.IO) {
         try {
             item.scriptFile?.takeIf { it.exists() }?.readText(Charsets.UTF_8)
-        } catch (_: Exception) {
-            null
-        }
+        } catch (_: Exception) { null }
     }
 
     suspend fun exportGlbToUri(
@@ -68,9 +92,7 @@ class StudioRepository(
         }
         try {
             context.contentResolver.openOutputStream(destinationUri)?.use { out ->
-                FileInputStream(sourceGlb).use { input ->
-                    input.copyTo(out)
-                }
+                FileInputStream(sourceGlb).use { input -> input.copyTo(out) }
             } ?: return@withContext Result.failure(
                 IllegalStateException("चुने गए फोल्डर में लिखने की अनुमति नहीं मिली।")
             )
@@ -80,7 +102,44 @@ class StudioRepository(
         }
     }
 
-    suspend fun testApi(settings: AppSettings): Result<String> = apiClient.testConnection(settings)
+    suspend fun exportTextToUri(
+        context: Context,
+        content: String,
+        destinationUri: Uri
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            context.contentResolver.openOutputStream(destinationUri)?.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+            } ?: return@withContext Result.failure(
+                IllegalStateException("फाइल में लिखने की अनुमति नहीं मिली।")
+            )
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun readTextFromUri(
+        context: Context,
+        sourceUri: Uri
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val text = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                input.readBytes().toString(Charsets.UTF_8)
+            } ?: return@withContext Result.failure(
+                IllegalStateException("फाइल पढ़ने की अनुमति नहीं मिली।")
+            )
+            Result.success(text)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun testProfile(profile: ApiProfile): Result<String> =
+        apiClient.testConnection(profile, settingsRepository.current.temperature)
+
+    suspend fun fetchModels(profile: ApiProfile): Result<List<String>> =
+        apiClient.fetchAvailableModels(profile)
 
     suspend fun testTermux(): TermuxCommandResult = termuxBridge.runDiagnostics()
 }

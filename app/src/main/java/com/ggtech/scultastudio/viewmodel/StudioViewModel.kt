@@ -36,16 +36,32 @@ class StudioViewModel(
     init {
         viewModelScope.launch {
             repository.settingsFlow.collect { cfg ->
+                val active = cfg.activeProfile
                 _uiState.update {
                     it.copy(
                         maxAttempts = cfg.maxAutoAttempts,
-                        activeModelIdLabel = cfg.modelId,
-                        isApiConfigured = cfg.isConfigured
+                        profiles = cfg.profiles,
+                        activeProfileId = active.id,
+                        activeProfileName = active.name,
+                        activeModelIdLabel = active.modelId,
+                        activeApiMode = active.apiMode,
+                        autoFallbackOn429 = cfg.autoFallbackOn429,
+                        isApiConfigured = active.isConfigured
                     )
                 }
             }
         }
         refreshSavedModels()
+    }
+
+    fun switchActiveProfile(profileId: String) {
+        if (_uiState.value.isRunning) return
+        val target = _uiState.value.profiles.firstOrNull { it.id == profileId } ?: return
+        repository.settingsRepository.setActiveProfile(profileId)
+        appendUiMessage(
+            MessageRole.TOOL_STATUS,
+            "Active API switched -> ${target.name} (${target.modelId})"
+        )
     }
 
     fun refreshSavedModels() {
@@ -115,7 +131,7 @@ class StudioViewModel(
         if (!cfg.isConfigured) {
             appendUiMessage(
                 MessageRole.ERROR,
-                "पहले ऊपर Settings (गियर आइकन) में जाकर अपनी API Key और Model सेट करें।"
+                "पहले ऊपर Settings में जाकर API Key/Profile सेट करें या GG Code का JSON import करें।"
             )
             return
         }
@@ -151,9 +167,15 @@ class StudioViewModel(
         _uiState.update { it.copy(isRunning = true, attemptCounter = 0, maxAttempts = maxAttempts) }
 
         try {
-            // Maximum rounds = retries + 1 final assistant message
             for (round in 0..(maxAttempts + 1)) {
                 val aiResponse = repository.requestAiTurn(buildMessagesPayload())
+
+                if (!aiResponse.switchedFromProfileName.isNullOrBlank()) {
+                    appendUiMessage(
+                        MessageRole.TOOL_STATUS,
+                        "429 Rate Limit (${aiResponse.switchedFromProfileName}) -> Auto-switched to ${aiResponse.usedProfileName} (${aiResponse.usedModelId})"
+                    )
+                }
 
                 if (aiResponse.usage.totalTokens > 0) {
                     _uiState.update {
@@ -182,7 +204,6 @@ class StudioViewModel(
                 var stopLoop = false
 
                 for (call in aiResponse.toolCalls) {
-                    // 1. Strict Tool Isolation guard
                     if (call.name != ScultaTool.TOOL_NAME) {
                         val blocked = JSONObject()
                             .put("status", "error")
@@ -199,7 +220,6 @@ class StudioViewModel(
                         continue
                     }
 
-                    // 2. Hard Loop Breaker
                     toolAttempts++
                     _uiState.update { it.copy(attemptCounter = toolAttempts) }
 
@@ -245,7 +265,6 @@ class StudioViewModel(
                             attachedFilename = result.filename.ifBlank { null }
                         )
 
-                        // 3. Duplicate Script Guard
                         if (result.scriptHash.isNotEmpty() && result.scriptHash == lastFailedHash) {
                             appendUiMessage(
                                 MessageRole.ERROR,
@@ -259,7 +278,7 @@ class StudioViewModel(
                         if (toolAttempts >= maxAttempts) {
                             appendUiMessage(
                                 MessageRole.ERROR,
-                                "$maxAttempts कोशिशों के बाद भी मॉडल नहीं बना। कृपया प्रॉम्प्ट थोड़ा स्पष्ट लिखें या Settings में Sculta CLI टेम्पलेट/Syntax Notes जाँचें।"
+                                "$maxAttempts कोशिशों के बाद भी मॉडल नहीं बना। कृपया प्रॉम्प्ट स्पष्ट लिखें या Settings में CLI टेम्पलेट/Syntax Notes जाँचें।"
                             )
                             stopLoop = true
                             break
@@ -286,22 +305,33 @@ class StudioViewModel(
     private fun buildAssistantToolCallsJson(response: AiResponse): JSONObject {
         val callsArray = JSONArray()
         for (call in response.toolCalls) {
-            callsArray.put(
-                JSONObject()
-                    .put("id", call.id)
-                    .put("type", "function")
-                    .put(
-                        "function",
-                        JSONObject()
-                            .put("name", call.name)
-                            .put("arguments", call.argumentsJson)
-                    )
-            )
+            val obj = JSONObject()
+                .put("id", call.id)
+                .put("type", "function")
+                .put(
+                    "function",
+                    JSONObject()
+                        .put("name", call.name)
+                        .put("arguments", call.argumentsJson)
+                )
+            if (!call.extraContentJson.isNullOrBlank()) {
+                try {
+                    obj.put("extra_content", JSONObject(call.extraContentJson))
+                } catch (_: Exception) { }
+            }
+            if (!call.thoughtSignature.isNullOrBlank()) {
+                obj.put("_thought_signature", call.thoughtSignature)
+            }
+            callsArray.put(obj)
         }
-        return JSONObject()
+        val msg = JSONObject()
             .put("role", "assistant")
             .put("content", response.text ?: "")
             .put("tool_calls", callsArray)
+        if (!response.reasoningContent.isNullOrBlank()) {
+            msg.put("reasoning_content", response.reasoningContent)
+        }
+        return msg
     }
 
     private fun buildToolResultJson(callId: String, name: String, content: String): JSONObject =
@@ -311,7 +341,6 @@ class StudioViewModel(
             .put("name", name)
             .put("content", content)
 
-    /** Pair-safe pruning so tool results are never orphaned from their assistant tool_call */
     private fun trimApiHistorySafely(maxMessages: Int) {
         if (apiHistory.size <= maxMessages) return
         var cut = apiHistory.size - maxMessages

@@ -2,6 +2,9 @@ package com.ggtech.scultastudio.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.ggtech.scultastudio.model.ApiMode
+import com.ggtech.scultastudio.model.ApiPresets
+import com.ggtech.scultastudio.model.ApiProfile
 import com.ggtech.scultastudio.model.AppSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,10 +21,15 @@ class SettingsRepository(context: Context) {
     val current: AppSettings get() = _settings.value
 
     fun save(updated: AppSettings) {
+        val cleanProfiles = updated.profiles
+            .map { it.sanitized() }
+            .ifEmpty { listOf(defaultDeepSeekProfile()) }
+        val cleanActiveId = cleanProfiles.firstOrNull { it.id == updated.activeProfileId }?.id
+            ?: cleanProfiles.first().id
+
         val sanitized = updated.copy(
-            baseUrl = updated.baseUrl.trim(),
-            apiKey = updated.apiKey.trim(),
-            modelId = updated.modelId.trim(),
+            profiles = cleanProfiles,
+            activeProfileId = cleanActiveId,
             temperature = updated.temperature.coerceIn(0f, 1.5f),
             maxTokens = updated.maxTokens.coerceIn(256, 4096),
             maxAutoAttempts = updated.maxAutoAttempts.coerceIn(1, 3),
@@ -32,11 +40,21 @@ class SettingsRepository(context: Context) {
             extraSyntaxNotes = updated.extraSyntaxNotes.trim().take(2000)
         )
 
+        val profilesJson = ApiBackupCodec.exportToJson(
+            settings = sanitized,
+            includeApiKeys = true,
+            pretty = false
+        )
+        val active = sanitized.activeProfile
+
         prefs.edit()
-            .putString(K_PROVIDER_ID, sanitized.providerId)
-            .putString(K_BASE_URL, sanitized.baseUrl)
-            .putString(K_API_KEY, sanitized.apiKey)
-            .putString(K_MODEL_ID, sanitized.modelId)
+            .putString(K_PROFILES_JSON, profilesJson)
+            .putString(K_ACTIVE_PROFILE_ID, sanitized.activeProfileId)
+            .putBoolean(K_AUTO_FALLBACK_429, sanitized.autoFallbackOn429)
+            .putString(K_PROVIDER_ID, active.providerId)
+            .putString(K_BASE_URL, active.baseUrl)
+            .putString(K_API_KEY, active.apiKey)
+            .putString(K_MODEL_ID, active.modelId)
             .putFloat(K_TEMPERATURE, sanitized.temperature)
             .putInt(K_MAX_TOKENS, sanitized.maxTokens)
             .putInt(K_MAX_ATTEMPTS, sanitized.maxAutoAttempts)
@@ -50,25 +68,92 @@ class SettingsRepository(context: Context) {
         _settings.value = sanitized
     }
 
-    private fun loadFromPrefs(): AppSettings = AppSettings(
-        providerId = prefs.getString(K_PROVIDER_ID, "deepseek") ?: "deepseek",
-        baseUrl = prefs.getString(K_BASE_URL, "https://api.deepseek.com/v1") ?: "https://api.deepseek.com/v1",
-        apiKey = prefs.getString(K_API_KEY, "") ?: "",
-        modelId = prefs.getString(K_MODEL_ID, "deepseek-chat") ?: "deepseek-chat",
-        temperature = prefs.getFloat(K_TEMPERATURE, 0.2f),
-        maxTokens = prefs.getInt(K_MAX_TOKENS, 1500),
-        maxAutoAttempts = prefs.getInt(K_MAX_ATTEMPTS, 3).coerceIn(1, 3),
-        historyWindowSize = prefs.getInt(K_HISTORY_WINDOW, 12).coerceIn(4, 24),
-        workspacePath = prefs.getString(K_WORKSPACE, DEFAULT_WORKSPACE) ?: DEFAULT_WORKSPACE,
-        cliCommandTemplate = prefs.getString(K_CLI_TEMPLATE, DEFAULT_CLI) ?: DEFAULT_CLI,
-        commandTimeoutSec = prefs.getInt(K_TIMEOUT_SEC, 90).coerceIn(15, 240),
-        extraSyntaxNotes = prefs.getString(K_SYNTAX_NOTES, "") ?: ""
+    fun setActiveProfile(profileId: String) {
+        val cur = _settings.value
+        if (cur.profiles.any { it.id == profileId }) {
+            save(cur.copy(activeProfileId = profileId))
+        }
+    }
+
+    private fun loadFromPrefs(): AppSettings {
+        val storedJson = prefs.getString(K_PROFILES_JSON, null)
+        val (loadedProfiles, jsonActiveId) = if (!storedJson.isNullOrBlank()) {
+            ApiBackupCodec.parseProfilesArrayJson(storedJson)
+        } else {
+            emptyList<ApiProfile>() to null
+        }
+
+        val profiles = if (loadedProfiles.isNotEmpty()) {
+            loadedProfiles
+        } else {
+            val legacyProvider = prefs.getString(K_PROVIDER_ID, "deepseek") ?: "deepseek"
+            val legacyUrl = prefs.getString(K_BASE_URL, "https://api.deepseek.com/v1")
+                ?: "https://api.deepseek.com/v1"
+            val legacyKey = prefs.getString(K_API_KEY, "") ?: ""
+            val legacyModel = prefs.getString(K_MODEL_ID, "deepseek-chat") ?: "deepseek-chat"
+            val preset = ApiPresets.findByProviderHint(legacyProvider)
+                ?: ApiPresets.findByProviderHint(legacyUrl)
+            val mode = if (
+                legacyUrl.contains("generativelanguage.googleapis.com") &&
+                !legacyUrl.contains("/openai")
+            ) {
+                ApiMode.GEMINI_NATIVE
+            } else {
+                preset?.apiMode ?: ApiMode.OPENAI_COMPAT
+            }
+            listOf(
+                ApiProfile(
+                    id = "default_$legacyProvider",
+                    name = preset?.label ?: legacyProvider.replaceFirstChar { it.uppercase() },
+                    providerId = legacyProvider,
+                    apiMode = mode,
+                    baseUrl = legacyUrl,
+                    apiKey = legacyKey,
+                    modelId = legacyModel,
+                    availableModels = (listOf(legacyModel) + (preset?.suggestedModels ?: emptyList()))
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                ).sanitized()
+            )
+        }
+
+        val activePref = prefs.getString(K_ACTIVE_PROFILE_ID, null) ?: jsonActiveId
+        val activeId = profiles.firstOrNull { it.id == activePref }?.id ?: profiles.first().id
+
+        return AppSettings(
+            profiles = profiles,
+            activeProfileId = activeId,
+            autoFallbackOn429 = prefs.getBoolean(K_AUTO_FALLBACK_429, true),
+            temperature = prefs.getFloat(K_TEMPERATURE, 0.2f),
+            maxTokens = prefs.getInt(K_MAX_TOKENS, 1500),
+            maxAutoAttempts = prefs.getInt(K_MAX_ATTEMPTS, 3).coerceIn(1, 3),
+            historyWindowSize = prefs.getInt(K_HISTORY_WINDOW, 12).coerceIn(4, 24),
+            workspacePath = prefs.getString(K_WORKSPACE, DEFAULT_WORKSPACE) ?: DEFAULT_WORKSPACE,
+            cliCommandTemplate = prefs.getString(K_CLI_TEMPLATE, DEFAULT_CLI) ?: DEFAULT_CLI,
+            commandTimeoutSec = prefs.getInt(K_TIMEOUT_SEC, 90).coerceIn(15, 240),
+            extraSyntaxNotes = prefs.getString(K_SYNTAX_NOTES, "") ?: ""
+        )
+    }
+
+    private fun defaultDeepSeekProfile(): ApiProfile = ApiProfile(
+        id = "default_deepseek",
+        name = "DeepSeek",
+        providerId = "deepseek",
+        apiMode = ApiMode.OPENAI_COMPAT,
+        baseUrl = "https://api.deepseek.com/v1",
+        apiKey = "",
+        modelId = "deepseek-chat",
+        availableModels = listOf("deepseek-chat", "deepseek-reasoner")
     )
 
     companion object {
         private const val PREFS_NAME = "gg_3d_studio_prefs"
         private const val DEFAULT_WORKSPACE = "/storage/emulated/0/GG3DStudio/sculta_workspace"
         private const val DEFAULT_CLI = "sculta {script} -o {output}"
+
+        private const val K_PROFILES_JSON = "profiles_json_v2"
+        private const val K_ACTIVE_PROFILE_ID = "active_profile_id"
+        private const val K_AUTO_FALLBACK_429 = "auto_fallback_429"
 
         private const val K_PROVIDER_ID = "provider_id"
         private const val K_BASE_URL = "base_url"

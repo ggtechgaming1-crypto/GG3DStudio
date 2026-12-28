@@ -7,9 +7,6 @@ import com.ggtech.scultastudio.model.TermuxCommandResult
 import kotlinx.coroutines.CompletableDeferred
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Receives Termux RUN_COMMAND execution results via an explicit PendingIntent.
- */
 class TermuxResultReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {

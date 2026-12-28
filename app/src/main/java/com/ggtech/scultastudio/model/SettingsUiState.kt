@@ -5,7 +5,11 @@ data class DiagnosticsState(
     val termuxPermissionGranted: Boolean = false,
     val storagePermissionGranted: Boolean = false,
     val apiTestRunning: Boolean = false,
+    val apiTestProfileId: String? = null,
     val apiTestResult: String? = null,
+    val fetchModelsRunning: Boolean = false,
+    val fetchModelsResult: String? = null,
+    val fetchedModels: List<String> = emptyList(),
     val termuxTestRunning: Boolean = false,
     val termuxTestResult: String? = null
 )
@@ -13,5 +17,12 @@ data class DiagnosticsState(
 data class SettingsUiState(
     val draft: AppSettings = AppSettings(),
     val savedBanner: String? = null,
+    val errorBanner: String? = null,
+    val editingProfile: ApiProfile? = null,
+    val isEditingNewProfile: Boolean = false,
+    val showPasteImportDialog: Boolean = false,
+    val showExportDialog: Boolean = false,
+    val exportIncludeKeys: Boolean = true,
+    val pendingImportPreview: ApiImportPreview? = null,
     val diagnostics: DiagnosticsState = DiagnosticsState()
 )

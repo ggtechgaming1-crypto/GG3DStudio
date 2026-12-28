@@ -56,38 +56,24 @@ fun ScultaWebPreview(
                         val url = request.url
                         if (url.host != PREVIEW_HOST) return null
                         val path = url.path ?: return null
-
                         val headers = mapOf(
                             "Access-Control-Allow-Origin" to "*",
                             "Cache-Control" to "no-store"
                         )
-
                         if (path == "/viewer.html") {
                             return WebResourceResponse(
-                                "text/html",
-                                "utf-8",
-                                200,
-                                "OK",
-                                headers,
+                                "text/html", "utf-8", 200, "OK", headers,
                                 context.assets.open("sculta_viewer.html")
                             )
                         }
-
                         if (path == "/model-viewer.min.js") {
                             return try {
                                 WebResourceResponse(
-                                    "application/javascript",
-                                    "utf-8",
-                                    200,
-                                    "OK",
-                                    headers,
+                                    "application/javascript", "utf-8", 200, "OK", headers,
                                     context.assets.open("model-viewer.min.js")
                                 )
-                            } catch (_: Exception) {
-                                null
-                            }
+                            } catch (_: Exception) { null }
                         }
-
                         if (path.startsWith("/models/")) {
                             val requestedName = path.removePrefix("/models/")
                             val baseDir = File(currentWorkspace)
@@ -96,11 +82,7 @@ fun ScultaWebPreview(
                                 target.canonicalPath.startsWith(baseDir.canonicalPath)
                             ) {
                                 return WebResourceResponse(
-                                    "model/gltf-binary",
-                                    null,
-                                    200,
-                                    "OK",
-                                    headers,
+                                    "model/gltf-binary", null, 200, "OK", headers,
                                     FileInputStream(target)
                                 )
                             }
@@ -117,7 +99,6 @@ fun ScultaWebPreview(
     LaunchedEffect(pageLoaded, glbFile, previewVersion) {
         val wv = webViewRef.value ?: return@LaunchedEffect
         if (!pageLoaded) return@LaunchedEffect
-
         if (glbFile == null || previewVersion == 0L) {
             if (lastPushedVersion != 0L) {
                 lastPushedVersion = 0L

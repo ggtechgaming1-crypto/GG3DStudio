@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddComment
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.ggtech.scultastudio.model.ChatMessage
 import com.ggtech.scultastudio.model.MessageRole
 import com.ggtech.scultastudio.ui.components.ModelsSheet
+import com.ggtech.scultastudio.ui.components.ProfileSwitcherSheet
 import com.ggtech.scultastudio.ui.components.ScultaWebPreview
 import com.ggtech.scultastudio.ui.theme.*
 import com.ggtech.scultastudio.viewmodel.StudioViewModel
@@ -58,6 +60,7 @@ fun StudioScreen(
 
     var inputText by remember { mutableStateOf("") }
     var showModelsSheet by remember { mutableStateOf(false) }
+    var showProfileSheet by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("model/gltf-binary")
@@ -89,59 +92,51 @@ fun StudioScreen(
                     titleContentColor = StudioTextPrimary
                 ),
                 title = {
-                    Column {
+                    Column(
+                        modifier = Modifier.clickable(enabled = !state.isRunning) {
+                            showProfileSheet = true
+                        }
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("GG 3D Studio", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(5.dp))
+                            Icon(Icons.Default.Lock, "Isolated", tint = StudioSuccess, modifier = Modifier.size(13.dp))
+                        }
+                        val tokenSuffix = if (state.sessionTokens.totalTokens > 0) {
+                            " • Σ ${state.sessionTokens.totalTokens} tok"
+                        } else ""
+                        val subtitle = if (state.activeProfileName.isNotBlank()) {
+                            "${state.activeProfileName} (${state.activeModelIdLabel})$tokenSuffix"
+                        } else {
+                            "Set/Import API in Settings"
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "GG 3D Studio",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
+                                text = subtitle,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (state.isApiConfigured) StudioAccent else StudioError,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
-                            Spacer(Modifier.width(6.dp))
                             Icon(
-                                imageVector = Icons.Default.Lock,
-                                contentDescription = "Isolated",
-                                tint = StudioSuccess,
-                                modifier = Modifier.size(13.dp)
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = "Switch API Profile",
+                                tint = if (state.isApiConfigured) StudioAccent else StudioError,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
-                        val tokenText = if (state.sessionTokens.totalTokens > 0) {
-                            "${state.activeModelIdLabel} • Σ ${state.sessionTokens.totalTokens} tok"
-                        } else {
-                            state.activeModelIdLabel.ifBlank { "Set API in Settings" }
-                        }
-                        Text(
-                            text = tokenText,
-                            fontSize = 10.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (state.isApiConfigured) StudioTextMuted else StudioError
-                        )
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        viewModel.refreshSavedModels()
-                        showModelsSheet = true
-                    }) {
-                        Icon(
-                            imageVector = Icons.Default.FolderOpen,
-                            contentDescription = "Models",
-                            tint = StudioTextPrimary
-                        )
+                    IconButton(onClick = { viewModel.refreshSavedModels(); showModelsSheet = true }) {
+                        Icon(Icons.Default.FolderOpen, "Models", tint = StudioTextPrimary)
                     }
                     IconButton(onClick = { viewModel.startNewChat() }) {
-                        Icon(
-                            imageVector = Icons.Default.AddComment,
-                            contentDescription = "New Chat",
-                            tint = StudioTextPrimary
-                        )
+                        Icon(Icons.Default.AddComment, "New Chat", tint = StudioTextPrimary)
                     }
                     IconButton(onClick = onOpenSettings) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "Settings",
-                            tint = StudioAccent
-                        )
+                        Icon(Icons.Default.Settings, "Settings", tint = StudioAccent)
                     }
                 }
             )
@@ -153,44 +148,28 @@ fun StudioScreen(
                 .padding(innerPadding)
                 .imePadding()
         ) {
-            // ===== TOP HALF (~48%): Interactive 3D WebView Preview =====
-            Box(
-                modifier = Modifier
-                    .weight(0.48f)
-                    .fillMaxWidth()
-            ) {
+            Box(modifier = Modifier.weight(0.48f).fillMaxWidth()) {
                 ScultaWebPreview(
                     glbFile = state.currentGlbFile,
                     workspacePath = workspacePath,
                     previewVersion = state.previewVersion,
                     modifier = Modifier.fillMaxSize()
                 )
-
                 state.currentGlbFile?.let { file ->
                     val kb = (file.length() / 1024L).coerceAtLeast(1L)
                     Surface(
                         color = Color(0xCC111827),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp)
+                        modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
                     ) {
-                        Text(
-                            text = "${file.name} • ${kb} KB",
-                            color = StudioTextPrimary,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
+                        Text("${file.name} • ${kb} KB", color = StudioTextPrimary, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                     }
                 }
-
                 if (state.isRunning && state.attemptCounter > 0) {
                     Surface(
                         color = Color(0xDD0C4A6E),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp)
+                        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
                     ) {
                         Text(
                             text = "Attempt ${state.attemptCounter}/${state.maxAttempts}",
@@ -205,7 +184,6 @@ fun StudioScreen(
 
             HorizontalDivider(color = StudioBorder, thickness = 1.dp)
 
-            // ===== Action Bar: Tool lock badge + Export .GLB =====
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -214,10 +192,7 @@ fun StudioScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Surface(
-                    color = Color(0xFF132A24),
-                    shape = RoundedCornerShape(6.dp)
-                ) {
+                Surface(color = Color(0xFF132A24), shape = RoundedCornerShape(6.dp)) {
                     Text(
                         text = "Tool: generate_3d_model only",
                         color = StudioSuccess,
@@ -226,26 +201,18 @@ fun StudioScreen(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
-
                 Button(
-                    onClick = {
-                        exportLauncher.launch(state.currentGlbFile?.name ?: "model.glb")
-                    },
+                    onClick = { exportLauncher.launch(state.currentGlbFile?.name ?: "model.glb") },
                     enabled = state.currentGlbFile != null && !state.isRunning,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier.height(30.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Download,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
+                    Icon(Icons.Default.Download, null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Export .GLB", fontSize = 11.5.sp)
                 }
             }
 
-            // ===== BOTTOM HALF (~52%): Chat + Starters + Input =====
             Column(
                 modifier = Modifier
                     .weight(0.52f)
@@ -253,12 +220,7 @@ fun StudioScreen(
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 if (state.messages.size <= 1 && !state.isRunning) {
-                    val starters = listOf(
-                        "हैंडल वाला कप बनाओ",
-                        "लोहे की तलवार बनाओ",
-                        "टेबल लैंप बनाओ",
-                        "गेम बॉक्स क्रेट बनाओ"
-                    )
+                    val starters = listOf("हैंडल वाला कप बनाओ", "लोहे की तलवार बनाओ", "टेबल लैंप बनाओ", "गेम बॉक्स क्रेट बनाओ")
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -277,9 +239,7 @@ fun StudioScreen(
 
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(state.messages, key = { it.id }) { msg ->
@@ -289,21 +249,12 @@ fun StudioScreen(
 
                 Spacer(Modifier.height(6.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = inputText,
                         onValueChange = { inputText = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = {
-                            Text(
-                                "3D मॉडल या बदलाव लिखें...",
-                                fontSize = 13.sp,
-                                color = StudioTextMuted
-                            )
-                        },
+                        placeholder = { Text("3D मॉडल या बदलाव लिखें...", fontSize = 13.sp, color = StudioTextMuted) },
                         maxLines = 3,
                         enabled = !state.isRunning,
                         shape = RoundedCornerShape(12.dp)
@@ -311,9 +262,8 @@ fun StudioScreen(
                     Spacer(Modifier.width(6.dp))
                     FilledIconButton(
                         onClick = {
-                            if (state.isRunning) {
-                                viewModel.cancelRun()
-                            } else {
+                            if (state.isRunning) viewModel.cancelRun()
+                            else {
                                 val prompt = inputText
                                 inputText = ""
                                 viewModel.sendPrompt(prompt)
@@ -342,12 +292,22 @@ fun StudioScreen(
             onDelete = { viewModel.deleteModel(it) }
         )
     }
+
+    if (showProfileSheet) {
+        ProfileSwitcherSheet(
+            profiles = state.profiles,
+            activeProfileId = state.activeProfileId,
+            autoFallbackOn429 = state.autoFallbackOn429,
+            onSelect = { viewModel.switchActiveProfile(it.id) },
+            onOpenSettings = onOpenSettings,
+            onDismiss = { showProfileSheet = false }
+        )
+    }
 }
 
 @Composable
 private fun ChatBubble(msg: ChatMessage, context: Context) {
     var showScript by remember { mutableStateOf(false) }
-
     val bgColor = when (msg.role) {
         MessageRole.USER -> Color(0xFF1D3B5C)
         MessageRole.ASSISTANT -> StudioSurfaceAlt
@@ -362,56 +322,23 @@ private fun ChatBubble(msg: ChatMessage, context: Context) {
     val align = if (msg.role == MessageRole.USER) Alignment.End else Alignment.Start
 
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = align) {
-        Surface(
-            color = bgColor,
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.widthIn(max = 320.dp)
-        ) {
+        Surface(color = bgColor, shape = RoundedCornerShape(10.dp), modifier = Modifier.widthIn(max = 320.dp)) {
             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-                Text(
-                    text = msg.text,
-                    color = textColor,
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp
-                )
-
+                Text(msg.text, color = textColor, fontSize = 12.5.sp, lineHeight = 17.sp)
                 if (!msg.attachedScript.isNullOrBlank()) {
                     Spacer(Modifier.height(4.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { showScript = !showScript }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Code,
-                            contentDescription = null,
-                            tint = StudioAccent,
-                            modifier = Modifier.size(13.dp)
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { showScript = !showScript }) {
+                        Icon(Icons.Default.Code, null, tint = StudioAccent, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = if (showScript) "Sculta स्क्रिप्ट छिपाएं" else "Sculta स्क्रिप्ट देखें",
-                            color = StudioAccent,
-                            fontSize = 11.sp
-                        )
+                        Text(if (showScript) "Sculta स्क्रिप्ट छिपाएं" else "Sculta स्क्रिप्ट देखें", color = StudioAccent, fontSize = 11.sp)
                     }
                     if (showScript) {
                         Spacer(Modifier.height(4.dp))
-                        Surface(
-                            color = Color(0xFF0C0F16),
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
+                        Surface(color = Color(0xFF0C0F16), shape = RoundedCornerShape(6.dp)) {
                             Column(modifier = Modifier.padding(8.dp)) {
-                                Text(
-                                    text = msg.attachedScript,
-                                    color = Color(0xFFCBD5E1),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.5.sp
-                                )
+                                Text(msg.attachedScript, color = Color(0xFFCBD5E1), fontFamily = FontFamily.Monospace, fontSize = 10.5.sp)
                                 Spacer(Modifier.height(4.dp))
-                                Row(
-                                    horizontalArrangement = Arrangement.End,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
+                                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                                     TextButton(
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                         onClick = {
