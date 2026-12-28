@@ -6,9 +6,14 @@ data class StudioUiState(
     val messages: List<ChatMessage> = listOf(
         ChatMessage(
             role = MessageRole.ASSISTANT,
-            text = "GG 3D Studio तैयार है। यह ऐप केवल Sculta 3D इंजन से .glb मॉडल बनाने के लिए बना है (Strict MVVM + Single Tool Isolation)। ऊपर मॉडल नाम पर टैप करके API profile बदल सकते हैं।"
+            text = "GG 3D Studio v2.0 तैयार है! Cloud 3D मोड में सीधा प्रॉम्प्ट या Reference Photo से गेम-रेडी .glb बनाइए (Meshy / Tripo3D / fal.ai / Colab GPU), या Sculta Local मोड में ऑफ़लाइन हथियार/प्रॉप्स बनाइए।"
         )
     ),
+    val activeEngine: StudioEngine = StudioEngine.CLOUD_3D,
+    val cloudProvider: Cloud3DProvider = Cloud3DProvider.MESHY_V2,
+    val isCloud3DConfigured: Boolean = false,
+    val cloudProgress: Cloud3DProgress? = null,
+    val attachedImage: AttachedReferenceImage? = null,
     val currentGlbFile: File? = null,
     val currentScriptText: String? = null,
     val previewVersion: Long = 0L,

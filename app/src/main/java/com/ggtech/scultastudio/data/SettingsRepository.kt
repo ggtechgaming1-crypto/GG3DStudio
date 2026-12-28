@@ -6,6 +6,9 @@ import com.ggtech.scultastudio.model.ApiMode
 import com.ggtech.scultastudio.model.ApiPresets
 import com.ggtech.scultastudio.model.ApiProfile
 import com.ggtech.scultastudio.model.AppSettings
+import com.ggtech.scultastudio.model.Cloud3DConfig
+import com.ggtech.scultastudio.model.Cloud3DProvider
+import com.ggtech.scultastudio.model.StudioEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,7 +30,14 @@ class SettingsRepository(context: Context) {
         val cleanActiveId = cleanProfiles.firstOrNull { it.id == updated.activeProfileId }?.id
             ?: cleanProfiles.first().id
 
+        val cleanCloud = updated.cloud3D.copy(
+            apiKey = updated.cloud3D.apiKey.trim(),
+            customBaseUrl = updated.cloud3D.customBaseUrl.trim().trimEnd('/'),
+            modelName = updated.cloud3D.modelName.trim().ifEmpty { updated.cloud3D.provider.defaultModel }
+        )
+
         val sanitized = updated.copy(
+            cloud3D = cleanCloud,
             profiles = cleanProfiles,
             activeProfileId = cleanActiveId,
             temperature = updated.temperature.coerceIn(0f, 1.5f),
@@ -49,6 +59,14 @@ class SettingsRepository(context: Context) {
         val active = sanitized.activeProfile
 
         prefs.edit()
+            .putString(K_ACTIVE_ENGINE, sanitized.activeEngine.id)
+            .putString(K_CLOUD_PROVIDER, cleanCloud.provider.id)
+            .putString(K_CLOUD_API_KEY, cleanCloud.apiKey)
+            .putString(K_CLOUD_BASE_URL, cleanCloud.customBaseUrl)
+            .putString(K_CLOUD_MODEL, cleanCloud.modelName)
+            .putBoolean(K_CLOUD_PBR, cleanCloud.enablePbr)
+            .putBoolean(K_CLOUD_LOW_POLY, cleanCloud.gameLowPoly)
+            .putBoolean(K_CLOUD_ENHANCE_PROMPT, cleanCloud.autoEnhanceHindiPrompt)
             .putString(K_PROFILES_JSON, profilesJson)
             .putString(K_ACTIVE_PROFILE_ID, sanitized.activeProfileId)
             .putBoolean(K_AUTO_FALLBACK_429, sanitized.autoFallbackOn429)
@@ -68,6 +86,12 @@ class SettingsRepository(context: Context) {
             .apply()
 
         _settings.value = sanitized
+    }
+
+    fun setActiveEngine(engine: StudioEngine) {
+        if (_settings.value.activeEngine != engine) {
+            save(_settings.value.copy(activeEngine = engine))
+        }
     }
 
     fun setActiveProfile(profileId: String) {
@@ -126,11 +150,25 @@ class SettingsRepository(context: Context) {
         val activePref = prefs.getString(K_ACTIVE_PROFILE_ID, null) ?: jsonActiveId
         val activeId = profiles.firstOrNull { it.id == activePref }?.id ?: profiles.first().id
 
-        // Upgrade old broken v1.0/v1.1 default CLI automatically if user hasn't customized it
         val storedCli = prefs.getString(K_CLI_TEMPLATE, DEFAULT_CLI) ?: DEFAULT_CLI
         val migratedCli = if (storedCli.trim() == LEGACY_CLI) DEFAULT_CLI else storedCli
 
+        val cloudProvider = Cloud3DProvider.fromId(prefs.getString(K_CLOUD_PROVIDER, Cloud3DProvider.MESHY_V2.id))
+        val cloudCfg = Cloud3DConfig(
+            provider = cloudProvider,
+            apiKey = prefs.getString(K_CLOUD_API_KEY, "") ?: "",
+            customBaseUrl = prefs.getString(K_CLOUD_BASE_URL, "") ?: "",
+            modelName = prefs.getString(K_CLOUD_MODEL, cloudProvider.defaultModel) ?: cloudProvider.defaultModel,
+            enablePbr = prefs.getBoolean(K_CLOUD_PBR, true),
+            gameLowPoly = prefs.getBoolean(K_CLOUD_LOW_POLY, true),
+            autoEnhanceHindiPrompt = prefs.getBoolean(K_CLOUD_ENHANCE_PROMPT, true)
+        )
+
+        val engine = StudioEngine.fromId(prefs.getString(K_ACTIVE_ENGINE, StudioEngine.CLOUD_3D.id))
+
         return AppSettings(
+            activeEngine = engine,
+            cloud3D = cloudCfg,
             profiles = profiles,
             activeProfileId = activeId,
             autoFallbackOn429 = prefs.getBoolean(K_AUTO_FALLBACK_429, true),
@@ -162,6 +200,15 @@ class SettingsRepository(context: Context) {
         private const val DEFAULT_WORKSPACE = "/storage/emulated/0/GG3DStudio/sculta_workspace"
         private const val LEGACY_CLI = "sculta {script} -o {output}"
         private const val DEFAULT_CLI = "sculta eval --strict --scene --out {output} {script}"
+
+        private const val K_ACTIVE_ENGINE = "active_engine_v2"
+        private const val K_CLOUD_PROVIDER = "cloud3d_provider"
+        private const val K_CLOUD_API_KEY = "cloud3d_api_key"
+        private const val K_CLOUD_BASE_URL = "cloud3d_base_url"
+        private const val K_CLOUD_MODEL = "cloud3d_model"
+        private const val K_CLOUD_PBR = "cloud3d_pbr"
+        private const val K_CLOUD_LOW_POLY = "cloud3d_low_poly"
+        private const val K_CLOUD_ENHANCE_PROMPT = "cloud3d_enhance_prompt"
 
         private const val K_PROFILES_JSON = "profiles_json_v2"
         private const val K_ACTIVE_PROFILE_ID = "active_profile_id"

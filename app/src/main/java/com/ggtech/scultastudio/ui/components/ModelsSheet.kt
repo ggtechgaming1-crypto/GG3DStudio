@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import java.util.Locale
 fun ModelsSheet(
     models: List<GlbModelItem>,
     onDismiss: () -> Unit,
+    onImportExternalGlb: () -> Unit,
     onSelect: (GlbModelItem) -> Unit,
     onDelete: (GlbModelItem) -> Unit
 ) {
@@ -39,15 +41,35 @@ fun ModelsSheet(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp)
         ) {
-            Text(
-                text = "सेव किए गए 3D मॉडल्स (${models.size})",
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "3D मॉडल्स (${models.size})",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onImportExternalGlb()
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(32.dp)
+                ) {
+                    Icon(Icons.Default.FileUpload, null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Import .GLB", fontSize = 11.5.sp)
+                }
+            }
+
             Spacer(Modifier.height(10.dp))
+
             if (models.isEmpty()) {
                 Text(
-                    text = "अभी sculta_workspace में कोई .glb फाइल नहीं है।",
+                    text = "अभी workspace में कोई .glb फाइल नहीं है। ऊपर से .glb import करें या नया मॉडल बनाएँ।",
                     color = StudioTextMuted,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(vertical = 24.dp)

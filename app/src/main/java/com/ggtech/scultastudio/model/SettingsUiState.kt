@@ -4,6 +4,8 @@ data class DiagnosticsState(
     val termuxInstalled: Boolean = false,
     val termuxPermissionGranted: Boolean = false,
     val storagePermissionGranted: Boolean = false,
+    val cloudTestRunning: Boolean = false,
+    val cloudTestResult: String? = null,
     val apiTestRunning: Boolean = false,
     val apiTestProfileId: String? = null,
     val apiTestResult: String? = null,

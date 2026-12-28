@@ -10,6 +10,8 @@ import com.ggtech.scultastudio.data.StudioRepository
 import com.ggtech.scultastudio.model.ApiPreset
 import com.ggtech.scultastudio.model.ApiProfile
 import com.ggtech.scultastudio.model.AppSettings
+import com.ggtech.scultastudio.model.Cloud3DConfig
+import com.ggtech.scultastudio.model.Cloud3DProvider
 import com.ggtech.scultastudio.model.ImportMergeMode
 import com.ggtech.scultastudio.model.SettingsUiState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +50,38 @@ class SettingsViewModel(
     fun updateDraft(transform: AppSettings.() -> AppSettings) {
         _uiState.update {
             it.copy(draft = it.draft.transform(), savedBanner = null, errorBanner = null)
+        }
+    }
+
+
+    fun selectCloud3DProvider(provider: Cloud3DProvider) {
+        updateDraft {
+            copy(
+                cloud3D = cloud3D.copy(
+                    provider = provider,
+                    modelName = provider.defaultModel,
+                    customBaseUrl = if (provider == Cloud3DProvider.CUSTOM_GPU) cloud3D.customBaseUrl else ""
+                )
+            )
+        }
+    }
+
+    fun updateCloud3D(transform: Cloud3DConfig.() -> Cloud3DConfig) {
+        updateDraft { copy(cloud3D = cloud3D.transform()) }
+    }
+
+    fun runCloud3DTest() {
+        val cfg = _uiState.value.draft.cloud3D
+        if (_uiState.value.diagnostics.cloudTestRunning) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(diagnostics = it.diagnostics.copy(cloudTestRunning = true, cloudTestResult = null))
+            }
+            val res = repository.testCloud3D(cfg)
+            val msg = res.fold(onSuccess = { it }, onFailure = { "फेल: ${it.message}" })
+            _uiState.update {
+                it.copy(diagnostics = it.diagnostics.copy(cloudTestRunning = false, cloudTestResult = msg))
+            }
         }
     }
 

@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,11 +37,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ggtech.scultastudio.data.TermuxBridge
 import com.ggtech.scultastudio.model.ApiProfile
+import com.ggtech.scultastudio.model.Cloud3DProvider
 import com.ggtech.scultastudio.ui.components.ApiProfileEditorDialog
 import com.ggtech.scultastudio.ui.components.ExportApiDialog
 import com.ggtech.scultastudio.ui.components.ImportPreviewDialog
@@ -126,7 +132,149 @@ fun SettingsScreen(
                 }
             }
 
-            SectionCard("1. API Profiles (GG Code Import / Export)") {
+            // ===== Section 1: Cloud 3D Engine (Meshy / Tripo3D / fal.ai / Colab GPU) =====
+            var showCloudKey by remember { mutableStateOf(false) }
+            SectionCard("1. Cloud 3D Engine (Meshy / Tripo3D / fal.ai / Colab)") {
+                val cloud = state.draft.cloud3D
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Cloud3DProvider.values().forEach { prov ->
+                        FilterChip(
+                            selected = cloud.provider == prov,
+                            onClick = { viewModel.selectCloud3DProvider(prov) },
+                            label = { Text(prov.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                Text(
+                    text = buildString {
+                        append("Supports: ")
+                        if (cloud.provider.supportsTextTo3D) append("Text-to-3D + ")
+                        if (cloud.provider.supportsImageTo3D) append("Reference Photo -> 3D (.glb)")
+                    },
+                    fontSize = 11.sp,
+                    color = StudioSuccess
+                )
+
+                if (cloud.provider == Cloud3DProvider.CUSTOM_GPU) {
+                    OutlinedTextField(
+                        value = cloud.customBaseUrl,
+                        onValueChange = { v -> viewModel.updateCloud3D { copy(customBaseUrl = v) } },
+                        label = { Text("Colab / GPU Server URL") },
+                        placeholder = { Text(cloud.provider.defaultBaseUrl) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                OutlinedTextField(
+                    value = cloud.apiKey,
+                    onValueChange = { v -> viewModel.updateCloud3D { copy(apiKey = v) } },
+                    label = { Text("${cloud.provider.label} API Key (${cloud.provider.keyHint})") },
+                    singleLine = true,
+                    visualTransformation = if (showCloudKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showCloudKey = !showCloudKey }) {
+                            Icon(
+                                imageVector = if (showCloudKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = "Toggle Key"
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = cloud.modelName,
+                    onValueChange = { v -> viewModel.updateCloud3D { copy(modelName = v) } },
+                    label = { Text("3D Model / Endpoint") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    cloud.provider.modelChoices.forEach { m ->
+                        AssistChip(
+                            onClick = { viewModel.updateCloud3D { copy(modelName = m) } },
+                            label = { Text(m, fontSize = 10.5.sp) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("PBR Textures (Metallic/Roughness)", fontSize = 12.sp)
+                    Switch(
+                        checked = cloud.enablePbr,
+                        onCheckedChange = { checked -> viewModel.updateCloud3D { copy(enablePbr = checked) } }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Mobile Game Low-Poly Optimization", fontSize = 12.sp)
+                        Text("Three.js / Android पर तेज़ FPS के लिए हल्का मेश।", fontSize = 10.5.sp, color = StudioTextMuted)
+                    }
+                    Switch(
+                        checked = cloud.gameLowPoly,
+                        onCheckedChange = { checked -> viewModel.updateCloud3D { copy(gameLowPoly = checked) } }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Hindi -> 3D Prompt Auto-Optimize", fontSize = 12.sp)
+                        Text("Chat API से हिंदी प्रॉम्प्ट को बढ़िया English 3D प्रॉम्प्ट में बदलें।", fontSize = 10.5.sp, color = StudioTextMuted)
+                    }
+                    Switch(
+                        checked = cloud.autoEnhanceHindiPrompt,
+                        onCheckedChange = { checked -> viewModel.updateCloud3D { copy(autoEnhanceHindiPrompt = checked) } }
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { viewModel.runCloud3DTest() },
+                        enabled = !state.diagnostics.cloudTestRunning
+                    ) {
+                        Text(if (state.diagnostics.cloudTestRunning) "Testing..." else "Test 3D Engine", fontSize = 11.5.sp)
+                    }
+                    OutlinedButton(onClick = { viewModel.saveSettings() }) {
+                        Text("Save", fontSize = 11.5.sp)
+                    }
+                }
+
+                state.diagnostics.cloudTestResult?.let { msg ->
+                    Text(
+                        text = msg,
+                        fontSize = 11.5.sp,
+                        color = if (msg.startsWith("सफल") || msg.startsWith("कनेक्टेड")) StudioSuccess else StudioError
+                    )
+                }
+            }
+
+            SectionCard("2. Chat API Profiles (GG Code Import / Export)") {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(
                         onClick = { importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
@@ -218,7 +366,7 @@ fun SettingsScreen(
                 }
             }
 
-            SectionCard("2. Loop Breaker & टोकन सुरक्षा") {
+            SectionCard("3. Loop Breaker & टोकन सुरक्षा") {
                 Text("Max Auto-Retries (Hard Loop Breaker): ${state.draft.maxAutoAttempts}", fontSize = 12.5.sp)
                 Slider(
                     value = state.draft.maxAutoAttempts.toFloat(),
@@ -240,7 +388,7 @@ fun SettingsScreen(
                 )
             }
 
-            SectionCard("3. Sculta 3D CLI & Workspace") {
+            SectionCard("4. Sculta 3D CLI & Workspace") {
                 OutlinedTextField(
                     value = state.draft.workspacePath,
                     onValueChange = { v -> viewModel.updateDraft { copy(workspacePath = v) } },
@@ -312,7 +460,7 @@ fun SettingsScreen(
                 )
             }
 
-            SectionCard("4. Termux Plugin परमिशन और जाँच") {
+            SectionCard("5. Termux Plugin परमिशन और जाँच") {
                 val diag = state.diagnostics
                 StatusRow("Termux ऐप इंस्टॉल्ड", diag.termuxInstalled)
                 StatusRow("RUN_COMMAND परमिशन", diag.termuxPermissionGranted)

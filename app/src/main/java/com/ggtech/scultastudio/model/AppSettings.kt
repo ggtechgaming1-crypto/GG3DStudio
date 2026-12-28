@@ -1,6 +1,8 @@
 package com.ggtech.scultastudio.model
 
 data class AppSettings(
+    val activeEngine: StudioEngine = StudioEngine.CLOUD_3D,
+    val cloud3D: Cloud3DConfig = Cloud3DConfig(),
     val profiles: List<ApiProfile> = listOf(
         ApiProfile(
             id = "default_deepseek",
