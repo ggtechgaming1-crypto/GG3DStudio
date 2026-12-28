@@ -153,7 +153,7 @@ class SettingsRepository(context: Context) {
         val storedCli = prefs.getString(K_CLI_TEMPLATE, DEFAULT_CLI) ?: DEFAULT_CLI
         val migratedCli = if (storedCli.trim() == LEGACY_CLI) DEFAULT_CLI else storedCli
 
-        val cloudProvider = Cloud3DProvider.fromId(prefs.getString(K_CLOUD_PROVIDER, Cloud3DProvider.MESHY_V2.id))
+        val cloudProvider = Cloud3DProvider.fromId(prefs.getString(K_CLOUD_PROVIDER, Cloud3DProvider.CUSTOM_GPU.id))
         val cloudCfg = Cloud3DConfig(
             provider = cloudProvider,
             apiKey = prefs.getString(K_CLOUD_API_KEY, "") ?: "",

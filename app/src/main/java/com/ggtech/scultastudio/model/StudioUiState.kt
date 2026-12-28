@@ -10,7 +10,7 @@ data class StudioUiState(
         )
     ),
     val activeEngine: StudioEngine = StudioEngine.CLOUD_3D,
-    val cloudProvider: Cloud3DProvider = Cloud3DProvider.MESHY_V2,
+    val cloudProvider: Cloud3DProvider = Cloud3DProvider.CUSTOM_GPU,
     val isCloud3DConfigured: Boolean = false,
     val cloudProgress: Cloud3DProgress? = null,
     val attachedImage: AttachedReferenceImage? = null,

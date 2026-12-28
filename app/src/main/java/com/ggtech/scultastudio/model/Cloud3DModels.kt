@@ -22,6 +22,16 @@ enum class Cloud3DProvider(
     val modelChoices: List<String>,
     val keyHint: String
 ) {
+    CUSTOM_GPU(
+        id = "custom_gpu",
+        label = "Google Colab GPU (Free)",
+        supportsTextTo3D = true,
+        supportsImageTo3D = true,
+        defaultBaseUrl = "https://your-link.trycloudflare.com",
+        defaultModel = "triposr",
+        modelChoices = listOf("triposr", "hunyuan3d-mini"),
+        keyHint = "Optional (khali chhod sakte hain)"
+    ),
     MESHY_V2(
         id = "meshy_v2",
         label = "Meshy AI v2",
@@ -51,29 +61,22 @@ enum class Cloud3DProvider(
         defaultModel = "fal-ai/trellis",
         modelChoices = listOf("fal-ai/trellis", "tripo3d/tripo/v2.5/image-to-3d"),
         keyHint = "fal key (id:secret)"
-    ),
-    CUSTOM_GPU(
-        id = "custom_gpu",
-        label = "Custom / Colab GPU",
-        supportsTextTo3D = true,
-        supportsImageTo3D = true,
-        defaultBaseUrl = "https://your-colab-tunnel.trycloudflare.com",
-        defaultModel = "hunyuan3d",
-        modelChoices = listOf("hunyuan3d", "trellis", "triposr"),
-        keyHint = "Optional Bearer token"
     );
 
     companion object {
+        const val COLAB_NOTEBOOK_URL =
+            "https://colab.research.google.com/github/ggtechgaming1-crypto/GG3DStudio/blob/main/colab_server/GG3DStudio_Colab_GPU.ipynb"
+
         fun fromId(raw: String?): Cloud3DProvider =
-            values().firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: MESHY_V2
+            values().firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: CUSTOM_GPU
     }
 }
 
 data class Cloud3DConfig(
-    val provider: Cloud3DProvider = Cloud3DProvider.MESHY_V2,
+    val provider: Cloud3DProvider = Cloud3DProvider.CUSTOM_GPU,
     val apiKey: String = "",
     val customBaseUrl: String = "",
-    val modelName: String = Cloud3DProvider.MESHY_V2.defaultModel,
+    val modelName: String = Cloud3DProvider.CUSTOM_GPU.defaultModel,
     val enablePbr: Boolean = true,
     val gameLowPoly: Boolean = true,
     val autoEnhanceHindiPrompt: Boolean = true
@@ -87,7 +90,9 @@ data class Cloud3DConfig(
     val isConfigured: Boolean
         get() = when (provider) {
             Cloud3DProvider.CUSTOM_GPU ->
-                effectiveBaseUrl.startsWith("http") && !effectiveBaseUrl.contains("your-colab-tunnel")
+                effectiveBaseUrl.startsWith("http") &&
+                    !effectiveBaseUrl.contains("your-link") &&
+                    !effectiveBaseUrl.contains("your-colab-tunnel")
             else -> apiKey.isNotBlank()
         }
 

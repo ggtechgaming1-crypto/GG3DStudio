@@ -151,8 +151,20 @@ class Cloud3DClient {
                         .get()
                         .build()
                     client.newCall(req).execute().use { resp ->
-                        if (resp.isSuccessful) Result.success("सफल: Custom GPU Server ऑनलाइन है।")
-                        else Result.failure(IllegalStateException("HTTP ${resp.code}: ${extractError(resp.body?.string().orEmpty())}"))
+                        val body = resp.body?.string().orEmpty()
+                        if (resp.isSuccessful) {
+                            val info = try {
+                                val j = JSONObject(body)
+                                val gpu = j.optString("gpu", "")
+                                val eng = j.optString("engine", "")
+                                val modes = if (j.optBoolean("text_to_3d", false)) "Text + Photo" else "Photo-to-3D"
+                                listOf(gpu, eng, modes).filter { it.isNotBlank() }.joinToString(" • ")
+                            } catch (_: Exception) { "" }
+                            val suffix = if (info.isNotBlank()) " ($info)" else ""
+                            Result.success("सफल: Colab GPU Online$suffix")
+                        } else {
+                            Result.failure(IllegalStateException("HTTP ${resp.code}: ${extractError(body)}"))
+                        }
                     }
                 }
             }
@@ -572,8 +584,8 @@ class Cloud3DClient {
         suggestedFilename: String,
         onProgress: (Cloud3DProgress) -> Unit
     ): Result<Cloud3DResult> {
-        val url = "${config.effectiveBaseUrl}/generate"
-        onProgress(Cloud3DProgress("Custom / Colab GPU Server पर मॉडल बन रहा है...", 20))
+        val base = config.effectiveBaseUrl
+        val auth = config.apiKey.trim().takeIf { it.isNotBlank() }?.let { "Bearer $it" }
 
         val payload = JSONObject().apply {
             put("prompt", prompt)
@@ -586,13 +598,97 @@ class Cloud3DClient {
             }
         }
 
+        // 1. Try Async Job Queue (POST /jobs -> poll GET /jobs/{id}) to avoid Cloudflare 100s timeout
+        onProgress(Cloud3DProgress("Google Colab GPU से कनेक्ट हो रहा है...", 5))
+        val jobReq = Request.Builder()
+            .url("$base/jobs")
+            .addHeader("Content-Type", "application/json")
+            .apply { if (auth != null) addHeader("Authorization", auth) }
+            .post(payload.toString().toRequestBody(jsonMedia))
+            .build()
+
+        var jobId = ""
+        var useSyncFallback = false
+        client.newCall(jobReq).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (resp.code == 404 || resp.code == 405) {
+                useSyncFallback = true
+            } else if (!resp.isSuccessful) {
+                return Result.failure(
+                    IllegalStateException("Colab GPU Error (HTTP ${resp.code}): ${extractError(raw)}")
+                )
+            } else {
+                jobId = try { JSONObject(raw).optString("job_id", "") } catch (_: Exception) { "" }
+                if (jobId.isBlank()) useSyncFallback = true
+            }
+        }
+
+        if (!useSyncFallback && jobId.isNotBlank()) {
+            onProgress(Cloud3DProgress("Colab GPU पर 3D मॉडल बन रहा है...", 10, jobId))
+            var glbPathOrUrl = ""
+
+            for (i in 0 until 160) {
+                if (!coroutineContext.isActive) return Result.failure(IllegalStateException("Canceled"))
+                val pollReq = Request.Builder()
+                    .url("$base/jobs/$jobId")
+                    .apply { if (auth != null) addHeader("Authorization", auth) }
+                    .get()
+                    .build()
+
+                client.newCall(pollReq).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        return Result.failure(
+                            IllegalStateException("Colab Poll Error (HTTP ${resp.code}): ${extractError(raw)}")
+                        )
+                    }
+                    val obj = JSONObject(raw)
+                    val status = obj.optString("status", "").lowercase()
+                    val stage = obj.optString("stage", "3D मॉडल बन रहा है...").ifBlank { "3D मॉडल बन रहा है..." }
+                    val pct = obj.optInt("progress", 20).coerceIn(5, 96)
+
+                    when (status) {
+                        "succeeded", "completed", "done" -> {
+                            glbPathOrUrl = obj.optString("glb_url", "")
+                            onProgress(Cloud3DProgress("मॉडल तैयार! .glb डाउनलोड हो रहा है...", 97, jobId))
+                        }
+                        "failed", "error" -> {
+                            val errMsg = obj.optString("error", "Colab job failed").ifBlank { "Colab job failed" }
+                            return Result.failure(IllegalStateException("Colab Error: $errMsg"))
+                        }
+                        else -> {
+                            onProgress(Cloud3DProgress(stage, pct, jobId))
+                        }
+                    }
+                }
+
+                if (glbPathOrUrl.isNotBlank()) break
+                delay(2500L)
+            }
+
+            if (glbPathOrUrl.isBlank()) {
+                return Result.failure(IllegalStateException("Colab GPU जॉब टाइमआउट हो गया।"))
+            }
+
+            val fullGlbUrl = if (glbPathOrUrl.startsWith("http", ignoreCase = true)) {
+                glbPathOrUrl
+            } else {
+                "$base/${glbPathOrUrl.trimStart('/')}"
+            }
+
+            val outFile = downloadGlb(fullGlbUrl, workspacePath, suggestedFilename, auth)
+                .getOrElse { return Result.failure(it) }
+            onProgress(Cloud3DProgress("मॉडल तैयार!", 100, jobId))
+            return Result.success(Cloud3DResult(outFile, config.provider.label, jobId))
+        }
+
+        // 2. Sync Fallback (POST /generate) for legacy custom servers
+        onProgress(Cloud3DProgress("Custom / Colab GPU Server पर मॉडल बन रहा है...", 20))
         val reqBuilder = Request.Builder()
-            .url(url)
+            .url("$base/generate")
             .addHeader("Content-Type", "application/json")
             .post(payload.toString().toRequestBody(jsonMedia))
-        if (config.apiKey.isNotBlank()) {
-            reqBuilder.addHeader("Authorization", "Bearer ${config.apiKey.trim()}")
-        }
+        if (auth != null) reqBuilder.addHeader("Authorization", auth)
 
         client.newCall(reqBuilder.build()).execute().use { resp ->
             val contentType = resp.header("Content-Type").orEmpty().lowercase()
@@ -603,7 +699,6 @@ class Cloud3DClient {
                 )
             }
 
-            // Direct binary .glb response
             if (contentType.contains("gltf") || contentType.contains("octet-stream") || hasGlbMagic(bytes)) {
                 val outFile = saveGlbBytes(bytes, workspacePath, suggestedFilename)
                     .getOrElse { return Result.failure(it) }
@@ -611,7 +706,6 @@ class Cloud3DClient {
                 return Result.success(Cloud3DResult(outFile, config.provider.label))
             }
 
-            // JSON response containing glb_url or glb_base64
             val json = JSONObject(bytes.toString(Charsets.UTF_8))
             val glbB64 = json.optString("glb_base64", "")
             if (glbB64.isNotBlank()) {
@@ -623,7 +717,6 @@ class Cloud3DClient {
             }
             val glbUrl = json.optString("glb_url", "")
             if (glbUrl.isNotBlank()) {
-                val auth = if (config.apiKey.isNotBlank()) "Bearer ${config.apiKey.trim()}" else null
                 val outFile = downloadGlb(glbUrl, workspacePath, suggestedFilename, auth)
                     .getOrElse { return Result.failure(it) }
                 onProgress(Cloud3DProgress("मॉडल तैयार!", 100))

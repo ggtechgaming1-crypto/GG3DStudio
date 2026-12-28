@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -162,6 +163,53 @@ fun SettingsScreen(
                 )
 
                 if (cloud.provider == Cloud3DProvider.CUSTOM_GPU) {
+                    Surface(
+                        color = StudioBg,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Free Colab Setup: नीचे बटन दबाकर Google Colab खोलें -> Runtime: T4 GPU चुनें -> Run All दबाएँ -> trycloudflare.com URL कॉपी करके यहाँ Paste करें।",
+                                fontSize = 11.sp,
+                                color = StudioTextMuted
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(Cloud3DProvider.COLAB_NOTEBOOK_URL))
+                                        )
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(Icons.Default.OpenInNew, null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Open Colab GPU", fontSize = 11.5.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                                        if (clip.startsWith("http")) {
+                                            viewModel.updateCloud3D { copy(customBaseUrl = clip.trimEnd('/')) }
+                                            Toast.makeText(context, "Colab URL पेस्ट हो गया!", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "Clipboard में https://... URL नहीं मिला", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(Icons.Default.ContentPaste, null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Paste URL", fontSize = 11.5.sp)
+                                }
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = cloud.customBaseUrl,
                         onValueChange = { v -> viewModel.updateCloud3D { copy(customBaseUrl = v) } },
